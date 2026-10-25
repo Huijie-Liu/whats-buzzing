@@ -200,20 +200,22 @@ SOURCES = {
         "category": "hot",
         "story_limit": 20,
     },
+    # Official RSS feeds are dead (feeds.washingtonpost.com 502s since the
+    # site's Arc XP migration); use Google News site-search feeds instead.
     "washingtonpost": {
         "label": "华盛顿邮报",
         "short": "WaPo",
-        "kind": "rss",
+        "kind": "google_rss",
         "home": "https://www.washingtonpost.com/",
         "accent": "#1a1a1a",
         "category": "general",
         "story_limit": 20,
         "feeds": [
-            "https://feeds.washingtonpost.com/rss/world",
-            "https://feeds.washingtonpost.com/rss/national",
-            "https://feeds.washingtonpost.com/rss/business",
-            "https://feeds.washingtonpost.com/rss/politics",
-            "https://feeds.washingtonpost.com/rss/technology",
+            "https://news.google.com/rss/search?q=site:washingtonpost.com/world+when:2d&hl=en-US&gl=US&ceid=US:en",
+            "https://news.google.com/rss/search?q=site:washingtonpost.com/national+when:2d&hl=en-US&gl=US&ceid=US:en",
+            "https://news.google.com/rss/search?q=site:washingtonpost.com/business+when:2d&hl=en-US&gl=US&ceid=US:en",
+            "https://news.google.com/rss/search?q=site:washingtonpost.com/politics+when:2d&hl=en-US&gl=US&ceid=US:en",
+            "https://news.google.com/rss/search?q=site:washingtonpost.com/technology+when:2d&hl=en-US&gl=US&ceid=US:en",
         ],
     },
     "linux_do": {
@@ -287,5 +289,5 @@ NON_TRANSLATABLE_SOURCES = {
 # HN (author name), Reuters (no summary), Google (publisher name) are excluded.
 SUMMARY_TRANSLATABLE_SOURCES = {
     "economist", "bloomberg", "guardian", "bbc", "verge",
-    "atlantic", "newyorker", "mit_tech", "washingtonpost",
+    "atlantic", "newyorker", "mit_tech",
 }
