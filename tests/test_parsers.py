@@ -483,6 +483,14 @@ class SummaryFilterTests(unittest.TestCase):
         for key in ("zhihu", "hupu_nba", "hupu_soccer", "hupu_lol"):
             self.assertFalse(summary_allowed({"source": key}), key)
 
+    def test_prompt_includes_opinion_and_forecast_section(self):
+        from src.ai import _build_summary_data
+        prompt, _ = _build_summary_data([
+            {"source": "bbc", "title": "某条新闻", "summary": "摘要", "url": "https://x"}
+        ])
+        self.assertIn("AI 观点与预测", prompt)
+        self.assertIn("不要把预测写成既成事实", prompt)
+
 
 class TranslationSourceTests(unittest.TestCase):
     def setUp(self):
