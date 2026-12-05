@@ -30,8 +30,19 @@ if (document.readyState === "loading") {
 // Register service worker for offline caching (PWA)
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => {
-      // Fail silently — the app works without offline support
+    navigator.serviceWorker
+      .register("/sw.js", { updateViaCache: "none" })
+      .then((registration) => registration.update())
+      .catch(() => {
+        // Fail silently — the app works without offline support
+      });
+
+    // 新 Service Worker 接管后自动刷新一次，避免继续用旧 JS
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (reloaded) return;
+      reloaded = true;
+      window.location.reload();
     });
   });
 }
