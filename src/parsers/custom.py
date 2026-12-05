@@ -2,6 +2,7 @@
 
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -153,25 +154,43 @@ _HUPU_POST_RE = re.compile(
 _HUPU_LINK_RE = re.compile(r'<a href="(/\d+\.html)"')
 
 
+HUPU_CHALLENGE_MARKERS = ("aliyun_waf", "aliyunCaptcha", "nc-container")
+
+
 def _fetch_hupu_html(url):
-    """Fetch a Hupu page, returning decoded HTML or raising on failure."""
-    raw = None
-    if _CURL_CFFI_AVAILABLE:
+    """Fetch a Hupu page, retrying past the Aliyun WAF challenge when possible.
+
+    Hupu sits behind an Aliyun slider captcha.  Some requests slip through;
+    the rest return a ~16 KB challenge page with ``aliyun_waf`` meta tags.
+    Treat that as a failure (instead of an empty post list) so the UI can
+    show a real source error.
+    """
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+    }
+    last_error = None
+    for attempt in range(3):
         try:
-            raw = _curl_fetch(url, {
-                "User-Agent": USER_AGENT,
-                "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-            })
-        except (urllib.error.URLError, TimeoutError):
-            pass
-    if raw is None:
-        req = urllib.request.Request(url, headers={
-            "User-Agent": USER_AGENT,
-            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-        })
-        with _SAFE_OPENER.open(req, timeout=18) as resp:
-            raw = resp.read()
-    return raw.decode("utf-8", errors="replace")
+            raw = None
+            if _CURL_CFFI_AVAILABLE:
+                try:
+                    raw = _curl_fetch(url, headers)
+                except (urllib.error.URLError, TimeoutError):
+                    raw = None
+            if raw is None:
+                req = urllib.request.Request(url, headers=headers)
+                with _SAFE_OPENER.open(req, timeout=18) as resp:
+                    raw = resp.read()
+            html_text = raw.decode("utf-8", errors="replace")
+            if not any(marker in html_text for marker in HUPU_CHALLENGE_MARKERS):
+                return html_text
+            last_error = RuntimeError("虎扑触发阿里云人机验证")
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last_error = exc
+        if attempt < 2:
+            time.sleep(0.5 * (attempt + 1))
+    raise RuntimeError(f"虎扑抓取失败: {last_error}")
 
 
 def fetch_hupu_sub(source_key):
@@ -229,6 +248,9 @@ def fetch_hupu_sub(source_key):
                 score=int(lights) if lights.isdigit() else 0,
                 comments=int(replies) if replies.isdigit() else 0,
             ))
+
+    if not items:
+        raise RuntimeError("虎扑页面没有解析到帖子（可能触发了人机验证）")
 
     target = meta.get("story_limit", 20)
     return source_payload(source_key, items[:target], iso_now())
