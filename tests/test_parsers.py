@@ -488,10 +488,9 @@ class SummaryFilterTests(unittest.TestCase):
         prompt, _ = _build_summary_data([
             {"source": "bbc", "title": "某条新闻", "summary": "摘要", "url": "https://x"}
         ])
-        self.assertIn("AI 观点与预测", prompt)
-        self.assertIn("概率约", prompt)
-        self.assertIn("观察信号", prompt)
-        self.assertIn("具体到月份或季度", prompt)
+        self.assertIn("深度分析", prompt)
+        self.assertIn("默认 5 条", prompt)
+        self.assertIn("不要用「观点：」「预测：」", prompt)
 
 
 class TranslationSourceTests(unittest.TestCase):
