@@ -12,6 +12,7 @@ import re
 import threading
 import time
 import urllib.error
+import urllib.parse
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
@@ -24,6 +25,44 @@ from src.fetch import fetch_url, upscale_image_url
 # ── Shared regex & module-level state ──────────────────────────────────
 
 TAG_RE = re.compile(r"<[^>]+>")
+URL_IN_TEXT_RE = re.compile(r"https?://\S+")
+
+# Fallback section labels for sources whose feeds carry no <category>.
+URL_SECTIONS = {
+    "world": "国际",
+    "international": "国际",
+    "us-news": "美国",
+    "united-states": "美国",
+    "national": "美国",
+    "uk-news": "英国",
+    "uk": "英国",
+    "europe": "欧洲",
+    "asia": "亚洲",
+    "china": "中国",
+    "middle-east-and-africa": "中东非洲",
+    "business": "商业",
+    "businessweek": "商业周刊",
+    "finance-and-economics": "财经",
+    "markets": "市场",
+    "economics": "经济",
+    "technology": "科技",
+    "science-and-technology": "科技",
+    "science": "科学",
+    "health": "健康",
+    "politics": "政治",
+    "culture": "文化",
+    "ideas": "观念",
+    "books": "书评",
+    "humor": "幽默",
+    "podcasts": "播客",
+    "leaders": "社论",
+    "briefing": "简报",
+    "graphic-detail": "图表",
+    "family": "家庭",
+    "education": "教育",
+    "news": "新闻",
+}
+
 _cache = {}
 _cache_lock = threading.Lock()
 
@@ -42,6 +81,38 @@ def text(value):
 
 def clean_html(value):
     return text(_html.unescape(TAG_RE.sub(" ", value or "")))
+
+
+def clean_author(value):
+    """Normalise bylines: strip tags/URLs, a leading "By", and extra spaces."""
+    value = clean_html(value or "")
+    value = URL_IN_TEXT_RE.sub(" ", value)
+    value = re.sub(r"^(?:by|By|BY)\s+", "", value)
+    return " ".join(value.split())
+
+
+def clean_categories(values, limit=3):
+    output = []
+    for value in values or []:
+        label = clean_html(value or "")
+        if label and label not in output:
+            output.append(label)
+        if len(output) >= limit:
+            break
+    return output
+
+
+def section_from_url(url):
+    """Infer a section from a known article URL path segment."""
+    try:
+        parts = [part for part in urllib.parse.urlparse(url or "").path.split("/") if part]
+    except ValueError:
+        return ""
+    for part in parts[:3]:
+        label = URL_SECTIONS.get(part.lower())
+        if label:
+            return label
+    return ""
 
 
 def child_text(node, path, namespaces=None):
@@ -88,8 +159,24 @@ def make_item(
     comments=None,
     discussion_url="",
     rank=None,
+    author="",
+    categories=None,
+    section="",
+    publisher_url="",
+    answers=None,
 ):
     stable_id = item_id or url or title
+    cleaned_categories = clean_categories(categories)
+    section_text = text(section)
+    if not section_text and not cleaned_categories:
+        # Only infer from the URL when the link belongs to the source's own
+        # site (HN, for example, points at arbitrary external articles).
+        home_host = urllib.parse.urlparse(meta.get("home", "")).netloc.lower()
+        item_host = urllib.parse.urlparse(url or "").netloc.lower()
+        home_host = home_host.removeprefix("www.")
+        item_host = item_host.removeprefix("www.")
+        if home_host and (item_host == home_host or item_host.endswith("." + home_host)):
+            section_text = section_from_url(url)
     return {
         "id": f"{source_key}:{stable_id}",
         "source": source_key,
@@ -105,6 +192,11 @@ def make_item(
         "score": score,
         "comments": comments,
         "rank": rank,
+        "author": clean_author(author),
+        "categories": cleaned_categories,
+        "section": section_text,
+        "publisherUrl": text(publisher_url),
+        "answers": answers,
     }
 
 
@@ -160,6 +252,10 @@ def fetch_feed_collection(source_key, parser):
             idx, url = jobs[job]
             try:
                 parsed_items, latest = parser(source_key, meta, job.result())
+                section = (meta.get("feed_sections") or {}).get(url, "")
+                if section:
+                    for parsed_item in parsed_items:
+                        parsed_item["section"] = section
                 feed_results.append((idx, parsed_items))
                 if latest:
                     latest_values.append(latest)
@@ -169,11 +265,16 @@ def fetch_feed_collection(source_key, parser):
     if not feed_results and errors:
         raise RuntimeError("; ".join(errors))
     feed_results.sort(key=lambda x: x[0])
+    # Interleave feeds (first item of every feed, then second, ...) so a
+    # multi-feed source shows its sections instead of only the first feed.
     items = []
-    for _, feed_items in feed_results:
-        for it in feed_items:
-            it["rank"] = len(items) + 1
-            items.append(it)
+    longest = max((len(feed_items) for _, feed_items in feed_results), default=0)
+    for position in range(longest):
+        for _, feed_items in feed_results:
+            if position < len(feed_items):
+                feed_item = feed_items[position]
+                feed_item["rank"] = len(items) + 1
+                items.append(feed_item)
     latest = max((normalize_date(value) for value in latest_values), default="")
     return source_payload(source_key, items, latest)
 

@@ -43,6 +43,10 @@ def rss_image(item):
     return ""
 
 
+def rss_categories(item):
+    return ["".join(category.itertext()) for category in item.findall("category")]
+
+
 def parse_rss(source_key, meta, raw):
     root = ET.fromstring(raw)
     channel = root.find("channel")
@@ -55,16 +59,21 @@ def parse_rss(source_key, meta, raw):
         link = child_text(item, "link")
         if not title or not link:
             continue
+        summary = child_text(item, "description")
+        if source_key in ("linux_do", "linux_do_top"):
+            summary = DISCOURSE_NOISE_RE.sub("", summary).strip()
         items.append(
             make_item(
                 source_key,
                 meta,
                 title=title,
                 url=link,
-                summary=child_text(item, "description"),
+                summary=summary,
                 image=rss_image(item),
                 published_at=child_text(item, "pubDate"),
                 item_id=child_text(item, "guid") or link,
+                author=child_text(item, "dc:creator", NS) or child_text(item, "author"),
+                categories=rss_categories(item),
             )
         )
     return items, latest
@@ -110,6 +119,11 @@ def parse_atom(source_key, meta, raw):
                 published_at=child_text(entry, "atom:published", NS)
                 or child_text(entry, "atom:updated", NS),
                 item_id=child_text(entry, "atom:id", NS) or link,
+                author=child_text(entry, "atom:author/atom:name", NS),
+                categories=[
+                    category.attrib.get("term", "")
+                    for category in entry.findall("atom:category", NS)
+                ],
             )
         )
     return items, latest
@@ -247,7 +261,9 @@ def parse_google_rss(source_key, meta, raw):
     for item in channel.findall("item"):
         title = child_text(item, "title")
         link = child_text(item, "link")
+        source_node = item.find("source")
         publisher = child_text(item, "source")
+        publisher_url = source_node.attrib.get("url", "") if source_node is not None else ""
         if not title or not link:
             continue
         if title.strip().lower().startswith("print edition"):
@@ -269,6 +285,7 @@ def parse_google_rss(source_key, meta, raw):
                 image="",
                 published_at=child_text(item, "pubDate"),
                 item_id=child_text(item, "guid") or link,
+                publisher_url=publisher_url,
             )
         )
     home_url = meta.get("home", "")
@@ -321,6 +338,8 @@ def parse_discourse(source_key, meta, raw):
                 image=img,
                 published_at=child_text(item, "pubDate"),
                 item_id=child_text(item, "guid") or link,
+                author=child_text(item, "dc:creator", NS) or child_text(item, "author"),
+                categories=rss_categories(item),
             )
         )
     return items, latest

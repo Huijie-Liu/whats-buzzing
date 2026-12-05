@@ -21,6 +21,10 @@ try:
 except ImportError:
     openai = None
 
+# Every AI call defaults to flash.  If an environment/config value points at
+# a "pro" model, it is deliberately ignored so the app never bills/uses pro.
+FLASH_MODEL = "deepseek-flash"
+
 
 def read_json_file(path):
     try:
@@ -29,7 +33,7 @@ def read_json_file(path):
         return None
 
 
-def _usable_model(value, fallback="deepseek-flash"):
+def _usable_model(value, fallback=FLASH_MODEL):
     """Never let a ``*pro*`` model slip in; default everything to flash."""
     v = value.strip() if isinstance(value, str) else ""
     if not v or "pro" in v.lower():
@@ -90,6 +94,11 @@ AI_MODEL = _usable_model(
     os.environ.get("DEEPSEEK_MODEL")
     or (CLAUDE_DEEPSEEK.get("model") if not DEEPSEEK_KEY else "")
 )
+# Translation and summary both default to flash; pro is never used.
+SUMMARY_MODEL = _usable_model(
+    os.environ.get("DEEPSEEK_SUMMARY_MODEL") or FLASH_MODEL
+)
+SUMMARY_MAX_TOKENS = 16384
 _deepseek_client = openai.OpenAI(
     api_key=DEEPSEEK_KEY, base_url=DEEPSEEK_BASE_URL
 ) if DEEPSEEK_KEY and openai else None
@@ -112,6 +121,11 @@ def should_translate_summary(source_key):
 
 SUMMARY_LIMITER = RateLimiter(max_calls=5, period=60)
 SUMMARY_MAX_ITEMS = 650
+# Keep the model's input focused: at most a handful of stories per
+# source section, then the newest overall.  This cuts latency and makes
+# the brief read like an edit rather than a dump.
+SUMMARY_ITEMS_LIMIT = 120
+SUMMARY_SECTION_LIMIT = 4
 
 # AI 总结只关注：世界大事 / 中国相关 / 科技 / 财经。
 # 按来源 category 过滤，体育(hupu)、社会热点(zhihu)不进入总结；
@@ -125,6 +139,47 @@ def summary_allowed(item):
     if source in SUMMARY_EXTRA_SOURCES:
         return True
     return SOURCES.get(source, {}).get("category") in SUMMARY_CATEGORIES
+
+
+def select_summary_items(items):
+    """Trim the feed to a focused, source-balanced set for the prompt.
+
+    Four stories per (source, section) keeps every desk represented while
+    preventing one high-volume feed from dominating the brief.
+    """
+    groups = {}
+    for item in items or []:
+        if not summary_allowed(item):
+            continue
+        if not (item.get("title") or "").strip():
+            continue
+        key = (item.get("source", ""), item.get("section") or "")
+        groups.setdefault(key, []).append(item)
+
+    # Round-robin across (source, section) groups so every desk gets a
+    # seat before any file gets a second helping.
+    queues = []
+    for group in groups.values():
+        group.sort(key=lambda item: item.get("publishedAt") or "", reverse=True)
+        queues.append(group[:SUMMARY_SECTION_LIMIT])
+
+    selected = []
+    while len(selected) < SUMMARY_ITEMS_LIMIT:
+        progressed = False
+        for queue in queues:
+            if not queue:
+                continue
+            selected.append(queue.pop(0))
+            progressed = True
+            if len(selected) >= SUMMARY_ITEMS_LIMIT:
+                break
+        if not progressed:
+            break
+
+    selected.sort(key=lambda item: item.get("publishedAt") or "", reverse=True)
+    return selected
+
+
 TRANSLATE_LIMITER = RateLimiter(max_calls=30, period=60)
 TRANSLATE_MAX_ITEMS = 100
 
@@ -137,25 +192,26 @@ TRANSLATION_SYSTEM_PROMPT = "你是一个专业新闻翻译助手，翻译简洁
 SUMMARY_SYSTEM_PROMPT = "你是一位资深新闻编辑，擅长撰写简洁有力的要闻简报。"
 
 
-def _call_ai_api_stream(prompt, *, system_prompt=TRANSLATION_SYSTEM_PROMPT, max_tokens=4096):
+def _call_ai_api_stream(prompt, *, system_prompt=TRANSLATION_SYSTEM_PROMPT,
+                        max_tokens=4096, model=None):
     """Call the AI API with streaming. Yields text chunks for real-time parsing."""
     if _deepseek_client:
-        for chunk in _call_deepseek_sdk(prompt, system_prompt, max_tokens):
+        for chunk in _call_deepseek_sdk(prompt, system_prompt, max_tokens, model):
             yield chunk
         return
 
     if CLAUDE_DEEPSEEK.get("token"):
-        for chunk in _call_deepseek_http(prompt, system_prompt, max_tokens):
+        for chunk in _call_deepseek_http(prompt, system_prompt, max_tokens, model):
             yield chunk
         return
 
     raise RuntimeError("翻译 API 未配置：请设置 DEEPSEEK_API_KEY 或 Claude DeepSeek 配置")
 
 
-def _call_deepseek_sdk(prompt, system_prompt, max_tokens):
+def _call_deepseek_sdk(prompt, system_prompt, max_tokens, model=None):
     """Stream via the OpenAI-compatible SDK."""
     stream = _deepseek_client.chat.completions.create(
-        model=AI_MODEL,
+        model=model or AI_MODEL,
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
@@ -174,7 +230,7 @@ def _call_deepseek_sdk(prompt, system_prompt, max_tokens):
             yield content
 
 
-def _call_deepseek_http(prompt, system_prompt, max_tokens):
+def _call_deepseek_http(prompt, system_prompt, max_tokens, model=None):
     """Stream via Anthropic-format HTTP (Claude Code relay)."""
     base = CLAUDE_DEEPSEEK["base_url"].rstrip("/")
     if base.endswith("/v1"):
@@ -187,7 +243,7 @@ def _call_deepseek_http(prompt, system_prompt, max_tokens):
         "anthropic-version": "2023-06-01",
     }
     payload = {
-        "model": AI_MODEL,
+        "model": model or AI_MODEL,
         "system": system_prompt,
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": max_tokens,
@@ -428,10 +484,19 @@ def _build_summary_data(items):
         meta = SOURCES.get(source, {})
         label = meta.get("label", source)
         summary = (item.get("summary") or "").strip()
+        section = (item.get("section") or "").strip()
+        if not section and item.get("categories"):
+            section = str(item["categories"][0]).split("/")[-1].strip()
+        label_part = f"{label}·{section}" if section else label
 
-        line = f"[{idx}] 【{label}】{title}"
+        line = f"[{idx}] 【{label_part}】{title}"
         if summary:
             line += f" — {summary[:100]}"
+        elif source == "hn":
+            score = item.get("score")
+            comments = item.get("comments")
+            if score is not None or comments is not None:
+                line += f" — {score or 0} 分，{comments or 0} 条讨论"
         numbered_lines.append(line)
 
         sources[str(idx)] = {
@@ -447,30 +512,43 @@ def _build_summary_data(items):
 
     today_str = datetime.now(timezone.utc).strftime("%Y年%m月%d日")
     prompt = (
-        f"你是一位资深国际新闻编辑。以下是{today_str}前后的全球新闻标题汇总，每条新闻有唯一编号。\n\n"
+        f"你是一位资深国际新闻编辑。以下是{today_str}前后的全球新闻汇总，每条新闻有唯一编号。\n\n"
         + "\n".join(numbered_lines)
         + "\n\n"
-        "请用中文撰写一份要闻简报（1200字以内），只关注以下四类新闻：世界大事、中国相关、科技、财经。"
+        "请用中文撰写一份结构化的每日要闻简报（1500字以内），只关注：世界大事、中国相关、科技、财经。"
         "体育、娱乐、明星、社会趣闻和纯地方新闻一律忽略，不要为它们设置板块。\n\n"
+        "编辑原则：\n"
+        "- 先合并同一事件在不同来源的报道，不要逐条罗列；优先选择影响范围大、有后续进展、"
+        "被多家来源报道的新闻\n"
+        "- 每个新闻板块最多 5 条，宁缺毋滥；没有足够重要的新闻就少写\n"
+        "- 只使用上面给出的新闻，不要补充未出现的事实、数字或时间；所有要点必须带引用编号 [n]\n"
+        "- 不同来源对同一事件有分歧时，用一句话点出分歧\n"
+        "- 与中国相关的条目（含港澳台）统一放进「中国」，不要重复放进科技或财经\n"
+        "- 语言克制、具体，避免「引发关注」「意义重大」这类空泛表述\n\n"
         "格式要求：\n"
         "- 每个板块名用 **板块名** 独占一行\n"
-        "- 每条要点以 \"- \" 开头分行列出，末尾标注引用编号，如 [0]、[2][5]\n"
+        "- 新闻要点以 \"- \" 开头分行列出，末尾标注引用编号，如 [0]、[2][5]\n"
         "- 没有相关新闻的板块直接跳过，不要输出空板块\n"
-        "- 与中国相关的条目（含港澳台）优先放进「中国」，不要重复放进科技或财经\n\n"
-        "板块与顺序（四个新闻板块 + 最后的深度分析）：\n"
-        "1. **世界大事** — 全球政治、冲突、外交、选举、地缘政治\n"
-        "2. **中国** — 与中国相关的政治、经济、社会、科技、外交\n"
-        "3. **科技** — AI、互联网、半导体、航天、生物医药、能源技术\n"
-        "4. **财经** — 市场、央行、宏观经济、企业、贸易、投融资\n"
-        "5. **深度分析** — 从以上新闻里挑出本期最重要的大事，直接写你的分析：\n"
+        "- 全文只输出以下六个板块，严格按顺序\n\n"
+        "板块：\n"
+        "1. **今日概览** — 2-3 句话讲清今天的主线：最重要的 2-3 件事如何相互关联、"
+        "为什么值得关注；引用 1-3 个编号。写成一整段，不要分点\n"
+        "2. **世界大事** — 全球政治、冲突、外交、选举、地缘政治\n"
+        "3. **中国** — 与中国相关的政治、经济、社会、科技、外交\n"
+        "4. **科技** — AI、互联网、半导体、航天、生物医药、能源技术\n"
+        "5. **财经** — 市场、央行、宏观经济、企业、贸易、投融资\n"
+        "6. **深度分析** — 从本期新闻里挑 5 件最重要的事，直接写分析：\n"
         "   - 默认 5 条；新闻明显不足时可以少写，并说明原因\n"
-        "   - 每条 2–3 句，结构自然：事件是什么 → 为什么会这样（原因或证据，引用编号）"
-        "→ 后续影响判断\n"
-        "   - 带上实际证据：引用新闻编号，或点名公司、国家、数据；不要空泛形容词\n"
+        "   - 每条 2–3 句：事件是什么 → 为什么会这样（原因或证据，带引用编号）"
+        "→ 后续影响与观察点\n"
+        "   - 带上具体公司、国家、数字或时间；不要空泛形容词\n"
         "   - 不要用「观点：」「预测：」这类标签，直接叙述\n"
         "   - 预测要落到具体方向和时间，但不要堆概率、观察信号这类格式\n"
         "   - 不要复述新闻，不要写成长篇报告\n\n"
         "输出示例：\n"
+        "**今日概览**\n"
+        "美国国会与白宫在预算和 AI 芯片管制上同时出现摩擦，谈判窗口正在收窄 [0][5]；"
+        "与此同时，中国稳增长政策转向需求端，市场开始重新定价信贷投放节奏 [12]。\n\n"
         "**世界大事**\n"
         "- 中东停火谈判进入关键阶段，多方仍未达成一致 [3][7]\n\n"
         "**中国**\n"
@@ -491,16 +569,17 @@ def _build_summary_data(items):
         "航运保险费率短期内也难回到 2025 年前水平 [3]\n"
         "- 欧洲 AI 监管进入执行期，合规成本会加速中小模型公司向美国云厂商迁移，"
         "欧洲本土模型份额可能进一步下降 [7]\n\n"
-        "【重要】只输出上述五个板块，严格按顺序；前四个新闻板块的每条要点必须带编号引用；"
-        "最后的深度分析默认 5 条，每条都要有证据或原因，以及对后续影响的具体判断，"
-        "不要使用「观点/预测」标签；语言克制、简洁、有判断力，像《经济学人》的电讯与简报。"
+        "【重要】只输出上述六个板块，严格按顺序；今日概览写成一整段；"
+        "前五个板块的每条要点必须带编号引用；最后的深度分析默认 5 条，"
+        "每条都要有证据或原因，以及对后续影响的具体判断，不要使用「观点/预测」标签；"
+        "语言克制、简洁、有判断力，像《经济学人》的电讯与简报。"
     )
     return prompt, sources
 
 
 def summary_events(items):
     """Stream AI-generated daily news summary for the given items."""
-    items = [item for item in (items or []) if summary_allowed(item)]
+    items = select_summary_items(items)
     if not items:
         yield {"type": "error", "message": "没有可总结的内容"}
         return
@@ -510,18 +589,30 @@ def summary_events(items):
         yield {"type": "error", "message": "没有可总结的内容"}
         return
 
-    yield {"type": "start"}
+    meta = {
+        "generatedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "itemCount": len(items),
+        "sourceCount": len({item.get("source", "") for item in items}),
+        "model": SUMMARY_MODEL,
+    }
+
+    yield {"type": "start", "meta": meta}
 
     try:
         buffer = ""
         for chunk in _call_ai_api_stream(
             prompt,
             system_prompt=SUMMARY_SYSTEM_PROMPT,
-            max_tokens=4096,
+            max_tokens=SUMMARY_MAX_TOKENS,
+            model=SUMMARY_MODEL,
         ):
             buffer += chunk
             yield {"type": "chunk", "text": chunk}
 
-        yield {"type": "done", "text": buffer, "sources": sources}
+        if not buffer.strip():
+            yield {"type": "error", "message": "模型没有返回内容，请稍后重试"}
+            return
+
+        yield {"type": "done", "text": buffer, "sources": sources, "meta": meta}
     except Exception as exc:
         yield {"type": "error", "message": str(exc)}

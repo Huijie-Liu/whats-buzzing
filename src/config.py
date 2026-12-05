@@ -81,6 +81,12 @@ SOURCES = {
             "https://news.google.com/rss/search?q=site:reuters.com/business+when:2d&hl=en-US&gl=US&ceid=US:en",
             "https://news.google.com/rss/search?q=site:reuters.com/technology+when:2d&hl=en-US&gl=US&ceid=US:en",
         ],
+        "feed_sections": {
+            "https://news.google.com/rss/search?q=site:reuters.com+when:2d&hl=en-US&gl=US&ceid=US:en": "头条",
+            "https://news.google.com/rss/search?q=site:reuters.com/world+when:2d&hl=en-US&gl=US&ceid=US:en": "国际",
+            "https://news.google.com/rss/search?q=site:reuters.com/business+when:2d&hl=en-US&gl=US&ceid=US:en": "商业",
+            "https://news.google.com/rss/search?q=site:reuters.com/technology+when:2d&hl=en-US&gl=US&ceid=US:en": "科技",
+        },
     },
     "bloomberg": {
         "label": "彭博社",
@@ -101,6 +107,17 @@ SOURCES = {
             "https://feeds.bloomberg.com/businessweek/news.rss",
             "https://feeds.bloomberg.com/pursuits/news.rss",
         ],
+        "feed_sections": {
+            "https://feeds.bloomberg.com/markets/news.rss": "市场",
+            "https://feeds.bloomberg.com/economics/news.rss": "经济",
+            "https://feeds.bloomberg.com/technology/news.rss": "科技",
+            "https://feeds.bloomberg.com/politics/news.rss": "政治",
+            "https://feeds.bloomberg.com/industries/news.rss": "产业",
+            "https://feeds.bloomberg.com/wealth/news.rss": "财富",
+            "https://feeds.bloomberg.com/green/news.rss": "绿色",
+            "https://feeds.bloomberg.com/businessweek/news.rss": "商业周刊",
+            "https://feeds.bloomberg.com/pursuits/news.rss": "生活",
+        },
     },
     "guardian": {
         "label": "卫报",
@@ -118,6 +135,14 @@ SOURCES = {
             "https://www.theguardian.com/technology/rss",
             "https://www.theguardian.com/politics/rss",
         ],
+        "feed_sections": {
+            "https://www.theguardian.com/world/rss": "国际",
+            "https://www.theguardian.com/us-news/rss": "美国",
+            "https://www.theguardian.com/uk-news/rss": "英国",
+            "https://www.theguardian.com/business/rss": "商业",
+            "https://www.theguardian.com/technology/rss": "科技",
+            "https://www.theguardian.com/politics/rss": "政治",
+        },
     },
     "bbc": {
         "label": "BBC",
@@ -135,6 +160,14 @@ SOURCES = {
             "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml",
             "https://feeds.bbci.co.uk/news/politics/rss.xml",
         ],
+        "feed_sections": {
+            "https://feeds.bbci.co.uk/news/world/rss.xml": "国际",
+            "https://feeds.bbci.co.uk/news/uk/rss.xml": "英国",
+            "https://feeds.bbci.co.uk/news/business/rss.xml": "商业",
+            "https://feeds.bbci.co.uk/news/technology/rss.xml": "科技",
+            "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml": "科学",
+            "https://feeds.bbci.co.uk/news/politics/rss.xml": "政治",
+        },
     },
     "verge": {
         "label": "The Verge",
@@ -163,6 +196,15 @@ SOURCES = {
             "https://news.google.com/rss/headlines/section/topic/SCIENCE?hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
             "https://news.google.com/rss/headlines/section/topic/HEALTH?hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
         ],
+        "feed_sections": {
+            "https://news.google.com/rss?hl=zh-CN&gl=CN&ceid=CN:zh-Hans": "头条",
+            "https://news.google.com/rss/headlines/section/topic/WORLD?hl=zh-CN&gl=CN&ceid=CN:zh-Hans": "国际",
+            "https://news.google.com/rss/headlines/section/topic/NATION?hl=zh-CN&gl=CN&ceid=CN:zh-Hans": "中国",
+            "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=zh-CN&gl=CN&ceid=CN:zh-Hans": "商业",
+            "https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=zh-CN&gl=CN&ceid=CN:zh-Hans": "科技",
+            "https://news.google.com/rss/headlines/section/topic/SCIENCE?hl=zh-CN&gl=CN&ceid=CN:zh-Hans": "科学",
+            "https://news.google.com/rss/headlines/section/topic/HEALTH?hl=zh-CN&gl=CN&ceid=CN:zh-Hans": "健康",
+        },
     },
     "atlantic": {
         "label": "大西洋周刊",
@@ -220,6 +262,13 @@ SOURCES = {
             "https://news.google.com/rss/search?q=site:washingtonpost.com/politics+when:2d&hl=en-US&gl=US&ceid=US:en",
             "https://news.google.com/rss/search?q=site:washingtonpost.com/technology+when:2d&hl=en-US&gl=US&ceid=US:en",
         ],
+        "feed_sections": {
+            "https://news.google.com/rss/search?q=site:washingtonpost.com/world+when:2d&hl=en-US&gl=US&ceid=US:en": "国际",
+            "https://news.google.com/rss/search?q=site:washingtonpost.com/national+when:2d&hl=en-US&gl=US&ceid=US:en": "美国",
+            "https://news.google.com/rss/search?q=site:washingtonpost.com/business+when:2d&hl=en-US&gl=US&ceid=US:en": "商业",
+            "https://news.google.com/rss/search?q=site:washingtonpost.com/politics+when:2d&hl=en-US&gl=US&ceid=US:en": "政治",
+            "https://news.google.com/rss/search?q=site:washingtonpost.com/technology+when:2d&hl=en-US&gl=US&ceid=US:en": "科技",
+        },
     },
     # linux.do 官方 RSS 被 Cloudflare 拦截，改用社区维护的 RSS 镜像。
     "linux_do": {

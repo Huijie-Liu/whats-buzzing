@@ -31,11 +31,14 @@ python -m unittest discover -s tests
 ```text
 DEEPSEEK_API_KEY=your_api_key
 DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
-DEEPSEEK_MODEL=deepseek-chat
+DEEPSEEK_MODEL=deepseek-flash
+DEEPSEEK_SUMMARY_MODEL=deepseek-flash
 ```
 
 - **DeepSeek** 驱动 `/api/summary` 的 AI 要闻总结，以及 `/api/translate` 的标题/摘要翻译。
   未设置时，feed 保持原文，总结接口不可用。
+- 翻译和总结都默认使用 `deepseek-flash`。如果环境变量或 Claude 配置里出现
+  `pro` 模型，会被自动替换为 flash，避免误用高成本模型。
 - 可选：读取 `~/.claude/settings.local.json` 中的 `ANTHROPIC_BASE_URL` /
   `ANTHROPIC_AUTH_TOKEN`（指向 DeepSeek 的兼容端点）作为备用配置。
 

@@ -4,7 +4,7 @@
 
 import { $, $$, toText, formatRelativeTime, isLiveTitle, escapeHtml } from './utils.js';
 import {
-  state, SOURCES, SOURCE_GROUPS, SHOW_RANK_SOURCES,
+  state, SOURCES, SOURCE_GROUPS,
   activeGroupSources, sourceCount, setActiveGroup,
   findItemById, markRead,
   groupColumns, displayedItems,
@@ -17,6 +17,7 @@ import {
   setFeedStateHandler,
   summaryState,
   startSummaryFetch,
+  regenerateSummary,
   setSummaryRefreshHandler,
   translateVisible,
 } from './api.js';
@@ -58,6 +59,14 @@ function moonIcon(size = 20) {
 
 function closeIcon(size = 18) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>`;
+}
+
+function refreshIcon(size = 16) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`;
+}
+
+function copyIcon(size = 16) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
 }
 
 // =========================================================================
@@ -106,7 +115,7 @@ function renderCategoryTabs() {
 // Rendering: Article cards
 // =========================================================================
 
-function renderArticle(item, index = 0) {
+function renderArticle(item) {
   const node   = els.template.content.firstElementChild.cloneNode(true);
   const mainUrl   = item.url || item.discussionUrl || "#";
   const hasImage  = state.withImages && Boolean(item.image);
@@ -168,8 +177,8 @@ function renderArticle(item, index = 0) {
     summary.title = item.summaryOriginal;
   }
 
-  // --- Rank badge (ranked / community columns) ---
-  addRankBadge(node, sourceKey, index);
+  // --- Editorial kicker: section + byline from the source feed ---
+  addCardKicker(node, item);
 
   // --- Links row ---
   const links = node.querySelector(".links");
@@ -210,19 +219,54 @@ function tryMarkRead(item, node) {
   }
 }
 
-/** Show the card's position for columns that are explicitly ranked
- *  (Zhihu hot list, HN top stories, Google News, LINUX DO daily top). */
-function addRankBadge(node, sourceKey, index) {
-  if (!SHOW_RANK_SOURCES.has(sourceKey)) return;
+/** Resolve the most useful section label a source exposes.  Multi-feed
+ *  sources get a server-assigned section; single-feed sources fall back
+ *  to their first feed category (e.g. "The Lede", "Deals"). */
+function cardSectionLabel(item) {
+  const section = String(item.section || "").trim();
+  if (section) return section === "头条" ? "" : section;
+  const categories = Array.isArray(item.categories) ? item.categories : [];
+  const first = String(categories[0] || "").trim();
+  if (!first) return "";
+  return first.includes("/") ? first.split("/").pop().trim() : first;
+}
+
+/** Render the editorial kicker above the headline: section + byline.
+ *  This uses real feed metadata instead of repeating title/summary. */
+function addCardKicker(node, item) {
+  const section = cardSectionLabel(item);
+  const author = String(item.author || "").trim();
+  if (!section && !author) return;
+
   const body = node.querySelector(".story-body");
   if (!body) return;
 
-  const rank = index + 1;
-  const badge = document.createElement("span");
-  badge.className = "rank-badge";
-  badge.textContent = String(rank).padStart(2, "0");
-  badge.title = `第 ${rank} 位`;
-  body.insertBefore(badge, body.firstChild);
+  const kicker = document.createElement("div");
+  kicker.className = "card-kicker";
+
+  if (section) {
+    const sectionEl = document.createElement("span");
+    sectionEl.className = "kicker-section";
+    sectionEl.textContent = section;
+    kicker.append(sectionEl);
+  }
+
+  if (author) {
+    if (section) {
+      const sep = document.createElement("span");
+      sep.className = "kicker-sep";
+      sep.textContent = "·";
+      sep.setAttribute("aria-hidden", "true");
+      kicker.append(sep);
+    }
+    const authorEl = document.createElement("span");
+    authorEl.className = "kicker-author";
+    authorEl.textContent = author;
+    authorEl.title = author;
+    kicker.append(authorEl);
+  }
+
+  body.insertBefore(kicker, body.firstChild);
 }
 
 // Registry: source-specific card features.  Each function receives
@@ -260,25 +304,46 @@ const SOURCE_FEATURES = {
   },
 
   zhihu(item, node, links) {
-    if (!item.score || item.score <= 0) return;
+    const score = Number(item.score) || 0;
+    const answers = Number(item.answers) || 0;
+    if (score <= 0 && answers <= 0) return;
+
     const statsEl = document.createElement("div");
     statsEl.className = "card-stats";
-    const heat = document.createElement("span");
-    heat.className = "stat-badge heat";
-    const heatStr = item.score >= 10000
-      ? `${(item.score / 10000).toFixed(1)} 万热度`
-      : `${item.score} 热度`;
-    heat.textContent = `🔥 ${heatStr}`;
-    statsEl.appendChild(heat);
+
+    if (score > 0) {
+      const heat = document.createElement("span");
+      heat.className = "stat-badge heat";
+      const heatStr = score >= 10000
+        ? `${(score / 10000).toFixed(1)} 万热度`
+        : `${score} 热度`;
+      heat.textContent = `🔥 ${heatStr}`;
+      statsEl.appendChild(heat);
+    }
+
+    if (answers > 0) {
+      const answerBadge = document.createElement("span");
+      answerBadge.className = "stat-badge answers";
+      answerBadge.textContent = `✍ ${answers >= 10000
+        ? `${(answers / 10000).toFixed(1)} 万`
+        : answers} 回答`;
+      statsEl.appendChild(answerBadge);
+    }
+
     links.insertAdjacentElement("beforebegin", statsEl);
   },
 
   google_zh(item, node, links) {
     const publisher = (item.summary || "").trim();
     if (publisher && publisher.length < 40) {
-      const badge = document.createElement("span");
+      const badge = document.createElement(item.publisherUrl ? "a" : "span");
       badge.className = "publisher-badge";
       badge.textContent = publisher;
+      if (item.publisherUrl) {
+        badge.href = item.publisherUrl;
+        badge.target = "_blank";
+        badge.rel = "noreferrer";
+      }
       links.appendChild(badge);
     }
   },
@@ -501,7 +566,7 @@ function observeCardsForTranslation() {
 
 function renderColumnBody(column) {
   const frag = document.createDocumentFragment();
-  column.items.forEach((item, index) => frag.append(renderArticle(item, index)));
+  column.items.forEach((item) => frag.append(renderArticle(item)));
   return frag;
 }
 
@@ -877,15 +942,41 @@ function dismissSummaryModal() {
   }
 }
 
+/** Format the summary metadata line: generation time + coverage. */
+function buildSummaryMeta() {
+  const meta = summaryState.meta;
+  if (!meta) return "";
+
+  const parts = [];
+  if (meta.generatedAt) {
+    const date = new Date(meta.generatedAt);
+    if (!Number.isNaN(date.getTime())) {
+      const pad = (n) => String(n).padStart(2, "0");
+      parts.push(`${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${pad(date.getHours())}:${pad(date.getMinutes())}`);
+    }
+  }
+  if (meta.itemCount) parts.push(`基于 ${meta.itemCount} 条新闻`);
+  if (meta.sourceCount) parts.push(`${meta.sourceCount} 个来源`);
+
+  if (!parts.length) return "";
+  return `<div class="summary-meta">${parts
+    .map((part) => `<span>${escapeHtml(part)}</span>`)
+    .join('<span class="summary-meta-sep" aria-hidden="true">·</span>')}</div>`;
+}
+
 function buildSummaryBody() {
   if (summaryState.error) {
     return `<div class="summary-text summary-error">${escapeHtml(summaryState.error)}</div>`;
   }
   if (summaryState.loading) {
+    const meta = summaryState.meta;
+    const hint = meta
+      ? `<div class="summary-meta">正在汇总 ${meta.itemCount || "…"} 条新闻 · ${meta.sourceCount || "…"} 个来源…</div>`
+      : "";
     const partial = summaryState.text || "";
     return partial
-      ? `<div class="summary-text streaming">${escapeHtml(partial).replace(/\n/g, '<br>')}<span class="summary-cursor">|</span></div>`
-      : `<div class="summary-skeleton">
+      ? `${hint}<div class="summary-text streaming">${escapeHtml(partial).replace(/\n/g, '<br>')}<span class="summary-cursor">|</span></div>`
+      : `${hint}<div class="summary-skeleton">
            <div class="summary-sk-line"></div>
            <div class="summary-sk-line short"></div>
            <div class="summary-sk-line"></div>
@@ -900,7 +991,8 @@ function buildSummaryBody() {
           `<button class="toc-chip" type="button" data-target="${s.id}">${s.label}</button>`
         ).join("")}</nav>`
       : "";
-    return `${nav}<div class="summary-text">${html}</div>`;
+    return `${buildSummaryMeta()}${nav}<div class="summary-text">${html}</div>
+      <div class="summary-note">由 DeepSeek 生成，内容可能有误，请以原文为准。</div>`;
   }
   return '<div class="summary-text">当前没有可总结的内容。</div>';
 }
@@ -934,10 +1026,15 @@ function parseSummary(text) {
     const heading = lines[0].trim();
     const bodyLines = lines.slice(1);
     const id = `sum-sec-${i}`;
-    if (heading) toc.push({ id, label: heading.replace(/<[^>]+>/g, "") });
+    const plainHeading = heading.replace(/<[^>]+>/g, "").trim();
+    if (heading) toc.push({ id, label: plainHeading });
+
+    let sectionClass = "";
+    if (plainHeading.includes("今日概览")) sectionClass = " summary-overview";
+    else if (plainHeading.includes("深度分析")) sectionClass = " summary-deep";
 
     if (!bodyLines.length) {
-      return `<div class="summary-section" id="${id}">${heading}</div>`;
+      return `<div class="summary-section${sectionClass}" id="${id}">${heading}</div>`;
     }
 
     // Bullet lines ("- "/"• ") become <li>; other lines become <p> (e.g. Leaders analysis).
@@ -958,7 +1055,7 @@ function parseSummary(text) {
     }
     flush();
 
-    return `<div class="summary-section" id="${id}">${heading}${body}</div>`;
+    return `<div class="summary-section${sectionClass}" id="${id}">${heading}${body}</div>`;
   });
 
   return { toc, html: blocks.filter(Boolean).join("") };
@@ -984,6 +1081,12 @@ function refreshModalBody() {
     }
   }
 
+  // Sync action button states.
+  const refreshBtn = summaryState.modal.querySelector(".summary-refresh");
+  if (refreshBtn) refreshBtn.disabled = summaryState.loading;
+  const copyBtn = summaryState.modal.querySelector(".summary-copy");
+  if (copyBtn) copyBtn.disabled = summaryState.loading || !summaryState.text;
+
   // Sync the in-modal theme toggle icon with the current theme.
   syncThemeButton(summaryState.modal.querySelector(".summary-theme"));
 }
@@ -1007,6 +1110,12 @@ function buildSummaryModal() {
       <div class="summary-card-header">
         <span class="summary-title" id="summary-title">${headerText}</span>
         <div class="summary-actions">
+          <button class="summary-action summary-refresh" type="button" aria-label="重新生成" title="重新生成">
+            ${refreshIcon()}
+          </button>
+          <button class="summary-action summary-copy" type="button" aria-label="复制总结" title="复制总结">
+            ${copyIcon()}
+          </button>
           <button class="summary-action summary-theme" type="button" aria-label="切换夜间模式" title="切换夜间模式">
             ${moonIcon(16)}
           </button>
@@ -1019,8 +1128,25 @@ function buildSummaryModal() {
     </div>`;
 
   modal.querySelector(".summary-close").addEventListener("click", dismissSummaryModal);
+  modal.querySelector(".summary-refresh").addEventListener("click", () => regenerateSummary());
   modal.querySelector(".summary-theme").addEventListener("click", () =>
     setTheme(state.theme === "dark" ? "light" : "dark"));
+
+  const copyBtn = modal.querySelector(".summary-copy");
+  copyBtn.addEventListener("click", async () => {
+    if (!summaryState.text) return;
+    try {
+      await navigator.clipboard.writeText(summaryState.text);
+      copyBtn.classList.add("copied");
+      copyBtn.title = "已复制";
+      copyBtn.setAttribute("aria-label", "已复制");
+      setTimeout(() => {
+        copyBtn.classList.remove("copied");
+        copyBtn.title = "复制总结";
+        copyBtn.setAttribute("aria-label", "复制总结");
+      }, 1500);
+    } catch { /* clipboard unavailable */ }
+  });
   modal.addEventListener("click", (e) => {
     if (e.target === modal) dismissSummaryModal();
   });
@@ -1040,18 +1166,6 @@ function buildSummaryModal() {
 
   // Sync action-button disabled states
   refreshModalBody();
-
-  // Auto-scroll while streaming
-  if (summaryState.loading) {
-    const observer = new MutationObserver(() => { body.scrollTop = body.scrollHeight; });
-    observer.observe(body, { childList: true, characterData: true, subtree: true });
-    const check = setInterval(() => {
-      if (!summaryState.loading || !summaryState.modal) {
-        observer.disconnect();
-        clearInterval(check);
-      }
-    }, 500);
-  }
 
   return modal;
 }

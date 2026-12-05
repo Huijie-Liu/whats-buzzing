@@ -143,9 +143,6 @@ export const groupScrollState = new Map();
 // Zhihu hot list) — preserve the server order instead of sorting by time.
 const RANKED_SOURCES = new Set(["zhihu", "google_zh", "linux_do_top", "hupu_nba", "hupu_soccer", "hupu_lol", "hn"]);
 
-// Ranked sources whose position is meaningful enough to show as a badge.
-export const SHOW_RANK_SOURCES = new Set(["zhihu", "google_zh", "linux_do_top", "hn"]);
-
 /** One entry per source in the active group.  Ranked sources keep
  *  server order; the rest are sorted newest-first. */
 export function groupColumns() {

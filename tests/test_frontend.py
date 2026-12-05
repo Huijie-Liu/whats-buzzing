@@ -49,6 +49,8 @@ MOCK_SOURCE_EVENT = {
             "discussionUrl": "https://news.ycombinator.com/item?id=1",
             "publishedAt": "2026-07-01T10:00:00Z",
             "source": "hn",
+            "author": "tptacek",
+            "section": "科技",
             "score": 42,
             "comments": 15,
         },
@@ -60,6 +62,7 @@ MOCK_SOURCE_EVENT = {
             "discussionUrl": "https://news.ycombinator.com/item?id=2",
             "publishedAt": "2026-07-01T09:00:00Z",
             "source": "hn",
+            "author": "patio11",
             "score": 128,
             "comments": 67,
         },
@@ -71,6 +74,7 @@ MOCK_SOURCE_EVENT = {
             "discussionUrl": "https://news.ycombinator.com/item?id=3",
             "publishedAt": "2026-07-01T08:00:00Z",
             "source": "hn",
+            "author": "jrockway",
             "score": 256,
             "comments": 89,
         },
@@ -116,9 +120,20 @@ def _mock_api_routes(page):
         )
 
     def handle_summary(route):
+        meta = {
+            "generatedAt": "2026-07-01T10:30:00Z",
+            "itemCount": 3,
+            "sourceCount": 1,
+            "model": "deepseek-flash",
+        }
+        text = (
+            "**今日概览**\n科技与财经的主线正在交织。[0]\n\n"
+            "**深度分析**\n- 新技术发布背后的产业变化值得关注。[0]\n"
+        )
         body = _make_ndjson(
-            {"type": "chunk", "text": "## 今日科技要闻\n\n- 新技术发布 [1]\n"},
-            {"type": "done", "text": "## 今日科技要闻\n\n- 新技术发布 [1]\n", "sources": {}},
+            {"type": "start", "meta": meta},
+            {"type": "chunk", "text": text},
+            {"type": "done", "text": text, "sources": {}, "meta": meta},
         )
         route.fulfill(
             status=200,
@@ -226,13 +241,14 @@ class FrontendTests(unittest.TestCase):
         self.assertEqual(column.locator(".column-tagline").text_content(), "技术圈的风向标")
         self.assertEqual(column.locator(".column-count").text_content(), "3")
 
-    def test_rank_badges_for_ranked_source(self):
-        """Ranked columns (HN here) number their cards in list order."""
+    def test_card_kicker_byline(self):
+        """Cards surface real feed metadata (byline) instead of rank numerals."""
         self._go()
-        badges = self._page.locator('.column[data-source="hn"] .story .rank-badge')
-        self.assertEqual(badges.count(), 3)
-        self.assertEqual(badges.nth(0).text_content(), "01")
-        self.assertEqual(badges.nth(2).text_content(), "03")
+        kickers = self._page.locator('.column[data-source="hn"] .story .card-kicker')
+        self.assertEqual(kickers.count(), 3)
+        self.assertEqual(kickers.first.locator(".kicker-section").text_content(), "科技")
+        self.assertEqual(kickers.first.locator(".kicker-author").text_content(), "tptacek")
+        self.assertEqual(self._page.locator(".rank-badge").count(), 0)
 
     def test_category_switch(self):
         """Clicking a different tab changes active state."""
@@ -322,6 +338,20 @@ class FrontendTests(unittest.TestCase):
         self.assertFalse(updated_el.is_hidden())
         text = updated_el.text_content()
         self.assertIn("更新于", text)
+
+    def test_summary_modal_overview_and_meta(self):
+        """The AI digest renders the overview panel, analysis and coverage meta."""
+        self._go()
+        self._page.locator("#summaryButton").click()
+        self._page.wait_for_selector(".summary-overview", timeout=10000)
+        self.assertTrue(self._page.locator(".summary-deep").is_visible())
+        meta = self._page.locator(".summary-meta").first.text_content() or ""
+        self.assertIn("基于 3 条新闻", meta)
+        self.assertIn("1 个来源", meta)
+        self.assertEqual(
+            self._page.locator(".toc-chip").all_text_contents(),
+            ["今日概览", "深度分析"],
+        )
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ from src.parsers import iso_now, fetch_source
 from src.security import client_ip_from_headers, debug_enabled
 from src.fetch import preview_payload, preview_image_payload
 from src.ai import (
-    CLAUDE_DEEPSEEK, DEEPSEEK_KEY, DEEPSEEK_BASE_URL, AI_MODEL, _deepseek_client,
+    CLAUDE_DEEPSEEK, DEEPSEEK_KEY, DEEPSEEK_BASE_URL, AI_MODEL, SUMMARY_MODEL, _deepseek_client,
     ai_translation_available,
     SUMMARY_LIMITER, SUMMARY_MAX_ITEMS,
     TRANSLATE_LIMITER, TRANSLATE_MAX_ITEMS,
@@ -157,6 +157,7 @@ def create_flask_app():
             "claude_base_url": CLAUDE_DEEPSEEK.get("base_url", ""),
             "deepseek_base_url": DEEPSEEK_BASE_URL,
             "model": AI_MODEL,
+            "summary_model": SUMMARY_MODEL,
             "has_openai": True,
             "_deepseek_client": bool(_deepseek_client),
             "ai_translation_available": ai_translation_available(),

@@ -38,7 +38,8 @@ class ParseRSSTests(unittest.TestCase):
     def test_basic_rss_item(self):
         meta = SOURCES["economist"]
         raw = b"""<?xml version="1.0"?>
-<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"
+     xmlns:dc="http://purl.org/dc/elements/1.1/">
   <channel>
     <title>The Economist</title>
     <lastBuildDate>Mon, 16 Jun 2025 10:00:00 GMT</lastBuildDate>
@@ -48,6 +49,9 @@ class ParseRSSTests(unittest.TestCase):
       <description>Article description text</description>
       <pubDate>Mon, 16 Jun 2025 09:00:00 GMT</pubDate>
       <guid>guid-1</guid>
+      <dc:creator>Jane Doe</dc:creator>
+      <category>Business</category>
+      <category>Markets</category>
       <media:content url="https://example.com/img.png?width=400" />
     </item>
   </channel>
@@ -58,8 +62,22 @@ class ParseRSSTests(unittest.TestCase):
         self.assertEqual(item["title"], "World news headline")
         self.assertEqual(item["url"], "https://www.economist.com/a-world-article")
         self.assertEqual(item["summary"], "Article description text")
+        self.assertEqual(item["author"], "Jane Doe")
+        self.assertEqual(item["categories"], ["Business", "Markets"])
         self.assertIn("img.png", item["image"])
         self.assertTrue(latest)
+
+    def test_section_falls_back_to_url_path(self):
+        meta = SOURCES["economist"]
+        raw = b"""<?xml version="1.0"?>
+<rss version="2.0"><channel>
+  <item>
+    <title>US politics piece</title>
+    <link>https://www.economist.com/united-states/2026/12/05/us-politics-piece</link>
+  </item>
+</channel></rss>"""
+        items, _ = parse_rss("economist", meta, raw)
+        self.assertEqual(items[0]["section"], "美国")
 
     def test_skips_items_without_title_or_link(self):
         meta = SOURCES["economist"]
@@ -86,6 +104,9 @@ class ParseAtomTests(unittest.TestCase):
     <id>tag:theverge,2025:1</id>
     <published>2025-06-16T09:00:00Z</published>
     <summary>Atom summary</summary>
+    <author><name>Brandon Widder</name></author>
+    <category term="Deals"/>
+    <category term="Gadgets"/>
   </entry>
 </feed>"""
         items, latest = parse_atom("verge", meta, raw)
@@ -93,6 +114,8 @@ class ParseAtomTests(unittest.TestCase):
         self.assertEqual(items[0]["title"], "Atom headline")
         self.assertEqual(items[0]["url"], "https://www.theverge.com/atom-article")
         self.assertEqual(items[0]["summary"], "Atom summary")
+        self.assertEqual(items[0]["author"], "Brandon Widder")
+        self.assertEqual(items[0]["categories"], ["Deals", "Gadgets"])
         self.assertTrue(latest)
 
 
@@ -104,7 +127,7 @@ class ParseGoogleRSSTests(unittest.TestCase):
   <item>
     <title>Some headline - Reuters</title>
     <link>https://news.google.com/r/articles/1</link>
-    <source>Reuters</source>
+    <source url="https://www.reuters.com">Reuters</source>
     <pubDate>Mon, 16 Jun 2025 09:00:00 GMT</pubDate>
     <guid>g1</guid>
   </item>
@@ -119,6 +142,7 @@ class ParseGoogleRSSTests(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["title"], "Some headline")
         self.assertEqual(items[0]["summary"], "Reuters")
+        self.assertEqual(items[0]["publisherUrl"], "https://www.reuters.com")
 
 
 class ParseReutersSitemapTests(unittest.TestCase):
@@ -264,6 +288,11 @@ class UtilityTests(unittest.TestCase):
     def test_extract_snippet_from_meta_description(self):
         html = '<html><head><meta name="description" content="A short description"></head></html>'
         self.assertEqual(extract_snippet(html), "A short description")
+
+    def test_external_hn_url_does_not_invent_section(self):
+        item = make_item("hn", SOURCES["hn"], title="External story",
+                         url="https://example.com/news/external-story")
+        self.assertEqual(item["section"], "")
 
     def test_dedupe_items_by_url(self):
         meta = SOURCES["economist"]
@@ -492,14 +521,63 @@ class SummaryFilterTests(unittest.TestCase):
         for key in ("zhihu", "hupu_nba", "hupu_soccer", "hupu_lol"):
             self.assertFalse(summary_allowed({"source": key}), key)
 
-    def test_prompt_includes_opinion_and_forecast_section(self):
+    def test_prompt_has_overview_and_analysis(self):
         from src.ai import _build_summary_data
         prompt, _ = _build_summary_data([
             {"source": "bbc", "title": "某条新闻", "summary": "摘要", "url": "https://x"}
         ])
+        self.assertIn("今日概览", prompt)
+        self.assertIn("1500字以内", prompt)
         self.assertIn("深度分析", prompt)
         self.assertIn("默认 5 条", prompt)
         self.assertIn("不要用「观点：」「预测：」", prompt)
+
+    def test_select_summary_items_balances_sections(self):
+        from src.ai import select_summary_items
+        items = []
+        for i in range(10):
+            items.append({"source": "bbc", "section": "国际", "title": f"W{i}",
+                          "publishedAt": f"2026-12-05T{i:02d}:00:00Z"})
+            items.append({"source": "bbc", "section": "科技", "title": f"T{i}",
+                          "publishedAt": f"2026-12-05T{i:02d}:00:00Z"})
+        items.append({"source": "hupu_nba", "title": "体育新闻",
+                      "publishedAt": "2026-12-05T10:00:00Z"})
+        selected = select_summary_items(items)
+        self.assertEqual(len(selected), 8)
+        self.assertEqual({item["section"] for item in selected}, {"国际", "科技"})
+        self.assertNotIn("体育新闻", [item["title"] for item in selected])
+
+    def test_summary_uses_flash_model(self):
+        import src.ai as ai
+
+        captured = {}
+
+        def fake_stream(prompt, *, system_prompt=None, max_tokens=0, model=None):
+            captured["model"] = model
+            captured["max_tokens"] = max_tokens
+            yield "**今日概览**\n测试"
+
+        original = ai._call_ai_api_stream
+        ai._call_ai_api_stream = fake_stream
+        try:
+            events = list(ai.summary_events([
+                {"source": "bbc", "title": "某条新闻", "url": "https://x"}
+            ]))
+        finally:
+            ai._call_ai_api_stream = original
+
+        self.assertEqual(captured["model"], ai.SUMMARY_MODEL)
+        self.assertEqual(ai.SUMMARY_MODEL, ai.FLASH_MODEL)
+        self.assertGreaterEqual(captured["max_tokens"], 8192)
+        self.assertEqual(events[0]["type"], "start")
+        self.assertEqual(events[0]["meta"]["itemCount"], 1)
+        done = [event for event in events if event["type"] == "done"][0]
+        self.assertEqual(done["meta"]["model"], ai.SUMMARY_MODEL)
+
+    def test_models_never_use_pro(self):
+        import src.ai as ai
+        self.assertNotIn("pro", ai.AI_MODEL.lower())
+        self.assertNotIn("pro", ai.SUMMARY_MODEL.lower())
 
 
 class TranslationSourceTests(unittest.TestCase):

@@ -49,13 +49,13 @@ def fetch_hn(source_key):
             meta,
             title=item.get("title", ""),
             url=item.get("url") or discussion_url,
-            summary=item.get("by", ""),
             published_at=datetime.fromtimestamp(item.get("time", 0), timezone.utc).isoformat(),
             item_id=str(item_id),
             score=item.get("score"),
             comments=item.get("descendants"),
             discussion_url=discussion_url,
             rank=id_rank.get(str(item_id)),
+            author=item.get("by", ""),
         )
 
     items = []
@@ -122,6 +122,10 @@ def fetch_zhihu(source_key):
         if children:
             thumb = text(children[0].get("thumbnail", ""))
 
+        author = text((target.get("author") or {}).get("name", ""))
+        if author == "用户":
+            author = ""
+
         items.append(make_item(
             source_key, meta,
             title=title,
@@ -131,6 +135,8 @@ def fetch_zhihu(source_key):
             published_at="",
             item_id=str(target.get("id", "")),
             score=zhihu_score(entry.get("detail_text", "")),
+            author=author,
+            answers=target.get("answer_count"),
         ))
 
     target = meta.get("story_limit", 20)

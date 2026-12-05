@@ -113,6 +113,7 @@ export const summaryState = {
   loading: false,
   error: null,
   sources: {},
+  meta: null,
   aborter: null,
   modal: null,
 };
@@ -128,6 +129,8 @@ function buildSummaryPayload() {
     summary: item.summary || "",
     url: item.url || "",
     discussionUrl: item.discussionUrl || "",
+    section: item.section || "",
+    publishedAt: item.publishedAt || "",
   }));
 }
 
@@ -154,6 +157,7 @@ function runSummaryFetch() {
   summaryState.text    = null;
   summaryState.error   = null;
   summaryState.sources = {};
+  summaryState.meta    = null;
   onSummaryRefresh?.("button");
 
   const payload = buildSummaryPayload();
@@ -186,12 +190,16 @@ function runSummaryFetch() {
 
       await streamNdjson(response, (event) => {
         if (reqId !== summaryReqId) return; // superseded
-        if (event.type === "chunk") {
+        if (event.type === "start") {
+          summaryState.meta = event.meta || null;
+          onSummaryRefresh?.("modal");
+        } else if (event.type === "chunk") {
           summaryState.text = (summaryState.text || "") + event.text;
           onSummaryRefresh?.("modal");
         } else if (event.type === "done") {
           summaryState.text = event.text || summaryState.text;
           if (event.sources) summaryState.sources = event.sources;
+          if (event.meta) summaryState.meta = event.meta;
           summaryState.loading = false;
           onSummaryRefresh?.("button");
           onSummaryRefresh?.("modal");
