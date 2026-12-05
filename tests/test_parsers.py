@@ -451,13 +451,30 @@ class StreamFeedTests(unittest.TestCase):
         self.assertEqual(events[-1]["errors"], [])
 
 
+class ParseHupuTranslateTests(unittest.TestCase):
+    def test_parses_translated_listing(self):
+        from src.parsers.custom import _parse_hupu_translate
+        meta = {"label": "虎扑-篮球", "short": "虎扑NBA", "accent": "#c41230"}
+        html = (
+            '<a href="https://bbs-hupu-com.translate.goog/644427895.html?_x_tr_sl=auto&amp;_x_tr_tl=zh-CN" '
+            'target="_blank" class=" hot"><span class="t-title">标题一</span></a>'
+            '<span class="t-lights">50亮</span><span class="t-replies">557回复</span>'
+        )
+        items = _parse_hupu_translate("hupu_nba", meta, html)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["title"], "标题一")
+        self.assertEqual(items[0]["url"], "https://bbs.hupu.com/644427895.html")
+        self.assertEqual(items[0]["score"], 50)
+        self.assertEqual(items[0]["comments"], 557)
+
+
 class SummaryFilterTests(unittest.TestCase):
     def test_includes_world_china_tech_finance(self):
         from src.ai import summary_allowed
         for key in (
             "bbc", "reuters", "guardian", "washingtonpost", "atlantic",
             "economist", "bloomberg", "verge", "mit_tech",
-            "google_zh", "hn", "nodeseek", "v2ex",
+            "google_zh", "hn", "linux_do",
         ):
             self.assertTrue(summary_allowed({"source": key}), key)
 
@@ -478,7 +495,7 @@ class TranslationSourceTests(unittest.TestCase):
         src.ai.ai_translation_available = self._old_available
 
     def test_chinese_sources_not_translatable(self):
-        for key in ("zhihu", "google_zh", "v2ex", "nodeseek"):
+        for key in ("zhihu", "google_zh", "linux_do", "linux_do_top"):
             self.assertFalse(should_translate_source(key), f"{key} should not translate")
 
     def test_english_sources_translatable(self):

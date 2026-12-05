@@ -14,7 +14,7 @@ from src.config import (
 )
 from src.fetch import fetch_url, _curl_fetch
 from src.parsers import (
-    iso_now, text, make_item, source_payload,
+    iso_now, text, clean_html, make_item, source_payload,
 )
 from src.security import _SAFE_OPENER
 
@@ -153,6 +153,44 @@ _HUPU_POST_RE = re.compile(
 )
 _HUPU_LINK_RE = re.compile(r'<a href="(/\d+\.html)"')
 
+# Google 翻译代理后的虎扑列表页：
+# <a href="https://bbs-hupu-com.translate.goog/<id>.html?..."><span class="t-title">标题</span></a>
+# <span class="t-lights">50亮</span><span class="t-replies">557回复</span>
+_HUPU_TR_ITEM_RE = re.compile(
+    r'<a[^>]+href="https://bbs-hupu-com\.translate\.goog/(\d+)\.html[^"]*"[^>]*>\s*'
+    r'<span class="t-title">(.*?)</span>\s*</a>\s*'
+    r'<span class="t-lights">(.*?)</span>\s*<span class="t-replies">(.*?)</span>',
+    re.S,
+)
+
+
+def _parse_hupu_translate(source_key, meta, html_text):
+    """Parse a Google-translated Hupu listing into items."""
+    items = []
+    seen = set()
+    for match in _HUPU_TR_ITEM_RE.finditer(html_text):
+        topic_id, raw_title, raw_lights, raw_replies = match.groups()
+        title = clean_html(raw_title)
+        if not title:
+            continue
+        url = f"https://bbs.hupu.com/{topic_id}.html"
+        if url in seen:
+            continue
+        seen.add(url)
+        lights = re.sub(r"\D", "", raw_lights) or "0"
+        replies = re.sub(r"\D", "", raw_replies) or "0"
+        items.append(make_item(
+            source_key, meta,
+            title=title,
+            url=url,
+            summary=f"{lights}亮 · {replies}回复",
+            published_at="",
+            item_id=topic_id,
+            score=int(lights) if lights.isdigit() else 0,
+            comments=int(replies) if replies.isdigit() else 0,
+        ))
+    return items
+
 
 HUPU_CHALLENGE_MARKERS = ("aliyun_waf", "aliyunCaptcha", "nc-container")
 
@@ -195,6 +233,19 @@ def _fetch_hupu_html(url):
 
 def fetch_hupu_sub(source_key):
     meta = SOURCES[source_key]
+
+    # 优先走 Google 翻译代理：它能执行 WAF 的 JS，拿到真实列表页。
+    proxy_url = meta.get("proxy_home")
+    if proxy_url:
+        try:
+            proxy_html = _fetch_hupu_html(proxy_url)
+            proxy_items = _parse_hupu_translate(source_key, meta, proxy_html)
+            if proxy_items:
+                target = meta.get("story_limit", 20)
+                return source_payload(source_key, proxy_items[:target], iso_now())
+        except RuntimeError:
+            pass
+
     html_text = _fetch_hupu_html(meta["home"])
 
     items = []

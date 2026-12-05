@@ -16,7 +16,7 @@ export const SOURCE_GROUPS = [
 
 export const SOURCES = [
   { key: "zhihu",      label: "知乎热榜",       accent: "#0066ff", group: "hot" },
-  { key: "nodeseek",   label: "NodeSeek",       accent: "#2b7fd4", group: "hot" },
+  { key: "linux_do_top", label: "LINUX DO 热榜", accent: "#0a8ed6", group: "hot" },
   { key: "hn",         label: "Hacker News",    accent: "#f0652f", group: "hot" },
   { key: "google_zh",  label: "Google News 中国", accent: "#34a853", group: "hot" },
   { key: "reuters",    label: "路透社",         accent: "#ff8000", group: "general" },
@@ -29,7 +29,7 @@ export const SOURCES = [
   { key: "economist",  label: "经济学人",       accent: "#d71920", group: "business" },
   { key: "verge",      label: "The Verge",      accent: "#e2127a", group: "tech" },
   { key: "mit_tech",   label: "MIT 科技评论",   accent: "#ff5a00", group: "tech" },
-  { key: "v2ex",       label: "V2EX",           accent: "#333333", group: "tech" },
+  { key: "linux_do",   label: "LINUX DO",       accent: "#0088cc", group: "tech" },
   { key: "hupu_nba",   label: "虎扑-篮球",     accent: "#c41230", group: "sports" },
   { key: "hupu_soccer", label: "虎扑-足球",     accent: "#019f4b", group: "sports" },
   { key: "hupu_lol",   label: "虎扑-LOL",      accent: "#6b3fa0", group: "sports" },
@@ -117,7 +117,7 @@ export function sourceCount(sourceKey) {
 // so a missing config never breaks the page.
 const _cfg = (window.__WHATS_BUZZING_CONFIG__ || {});
 const NON_TRANSLATABLE_SOURCES = new Set(
-  _cfg.nonTranslatableSources || ["zhihu", "google_zh", "v2ex", "nodeseek", "hupu_nba", "hupu_soccer", "hupu_lol"]
+  _cfg.nonTranslatableSources || ["zhihu", "google_zh", "linux_do", "linux_do_top", "hupu_nba", "hupu_soccer", "hupu_lol"]
 );
 
 export function shouldTranslateSource(sourceKey) {
@@ -137,7 +137,7 @@ export const groupScrollState = new Map();
 
 // Sources that are already ranked by the server (e.g. HN top stories,
 // Zhihu hot list) — preserve the server order instead of sorting by time.
-const RANKED_SOURCES = new Set(["zhihu", "google_zh", "hupu_nba", "hupu_soccer", "hupu_lol", "hn"]);
+const RANKED_SOURCES = new Set(["zhihu", "google_zh", "linux_do_top", "hupu_nba", "hupu_soccer", "hupu_lol", "hn"]);
 
 /** One entry per source in the active group.  Ranked sources keep
  *  server order; the rest are sorted newest-first. */

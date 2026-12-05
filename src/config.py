@@ -221,34 +221,35 @@ SOURCES = {
             "https://news.google.com/rss/search?q=site:washingtonpost.com/technology+when:2d&hl=en-US&gl=US&ceid=US:en",
         ],
     },
-    # linux.do 的 RSS 被 Cloudflare「Just a moment」拦截，服务器侧无法取到，
-    # 换成同样偏技术/热点的 V2EX 与 NodeSeek。
-    "v2ex": {
-        "label": "V2EX",
-        "short": "V2EX",
-        "kind": "atom",
-        "home": "https://v2ex.com/",
-        "accent": "#333333",
+    # linux.do 官方 RSS 被 Cloudflare 拦截，改用社区维护的 RSS 镜像。
+    "linux_do": {
+        "label": "LINUX DO",
+        "short": "LINUX DO",
+        "kind": "rss",
+        "home": "https://linux.do/new",
+        "accent": "#0088cc",
         "category": "tech",
         "story_limit": 20,
-        # www 主机的 TLS 握手在 Python/curl_cffi 下会失败，裸域正常
-        "feeds": ["https://v2ex.com/index.xml"],
+        "feeds": ["https://linuxdorss.longpink.com/latest.xml"],
     },
-    "nodeseek": {
-        "label": "NodeSeek",
-        "short": "NodeSeek",
+    "linux_do_top": {
+        "label": "LINUX DO 热榜",
+        "short": "LINUX DO 热榜",
         "kind": "rss",
-        "home": "https://www.nodeseek.com/",
-        "accent": "#2b7fd4",
+        "home": "https://linux.do/top",
+        "accent": "#0a8ed6",
         "category": "hot",
         "story_limit": 20,
-        "feeds": ["https://www.nodeseek.com/rss.xml"],
+        "feeds": ["https://linuxdorss.longpink.com/top.xml"],
     },
+    # 虎扑全站有阿里云滑块验证，直连基本被拦；Google 翻译代理
+    # (bbs-hupu-com.translate.goog) 能拿到已经过 WAF 的页面。
     "hupu_nba": {
         "label": "虎扑-篮球",
         "short": "虎扑NBA",
         "kind": "hupu_sub",
         "home": "https://bbs.hupu.com/all-nba",
+        "proxy_home": "https://bbs-hupu-com.translate.goog/all-nba?_x_tr_sl=auto&_x_tr_tl=zh-CN&_x_tr_hl=zh-CN",
         "accent": "#c41230",
         "category": "sports",
         "story_limit": 20,
@@ -258,6 +259,7 @@ SOURCES = {
         "short": "虎扑足球",
         "kind": "hupu_sub",
         "home": "https://bbs.hupu.com/all-soccer",
+        "proxy_home": "https://bbs-hupu-com.translate.goog/all-soccer?_x_tr_sl=auto&_x_tr_tl=zh-CN&_x_tr_hl=zh-CN",
         "accent": "#019f4b",
         "category": "sports",
         "story_limit": 20,
@@ -267,6 +269,7 @@ SOURCES = {
         "short": "虎扑LOL",
         "kind": "hupu_sub",
         "home": "https://bbs.hupu.com/lol",
+        "proxy_home": "https://bbs-hupu-com.translate.goog/lol?_x_tr_sl=auto&_x_tr_tl=zh-CN&_x_tr_hl=zh-CN",
         "accent": "#6b3fa0",
         "category": "sports",
         "story_limit": 20,
@@ -279,7 +282,7 @@ SOURCES = {
 
 # Sources whose content is already Chinese — skip translation entirely.
 NON_TRANSLATABLE_SOURCES = {
-    "zhihu", "google_zh", "v2ex", "nodeseek",
+    "zhihu", "google_zh", "linux_do", "linux_do_top",
     "hupu_nba", "hupu_soccer", "hupu_lol",
 }
 
