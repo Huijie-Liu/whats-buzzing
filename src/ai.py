@@ -29,6 +29,14 @@ def read_json_file(path):
         return None
 
 
+def _usable_model(value, fallback="deepseek-flash"):
+    """Never let a ``*pro*`` model slip in; default everything to flash."""
+    v = value.strip() if isinstance(value, str) else ""
+    if not v or "pro" in v.lower():
+        return fallback
+    return v
+
+
 def claude_deepseek_config():
     def clean(value):
         return " ".join(value.split()) if isinstance(value, str) else ""
@@ -49,10 +57,9 @@ def claude_deepseek_config():
         token = clean(env.get("ANTHROPIC_AUTH_TOKEN", ""))
         if not token or "deepseek" not in base_url.lower():
             continue
-        model = (
+        model = _usable_model(
             clean(env.get("ANTHROPIC_MODEL", ""))
             or clean(env.get("ANTHROPIC_DEFAULT_SONNET_MODEL", ""))
-            or "deepseek-chat"
         )
         return {
             "base_url": base_url.rstrip("/"),
@@ -63,10 +70,9 @@ def claude_deepseek_config():
     base_url = clean(os.environ.get("ANTHROPIC_BASE_URL", ""))
     token = clean(os.environ.get("ANTHROPIC_AUTH_TOKEN", ""))
     if token and "deepseek" in base_url.lower():
-        model = (
+        model = _usable_model(
             clean(os.environ.get("ANTHROPIC_MODEL", ""))
             or clean(os.environ.get("ANTHROPIC_DEFAULT_SONNET_MODEL", ""))
-            or "deepseek-chat"
         )
         return {
             "base_url": base_url.rstrip("/"),
@@ -80,10 +86,9 @@ def claude_deepseek_config():
 CLAUDE_DEEPSEEK = claude_deepseek_config()
 DEEPSEEK_KEY = os.environ.get("DEEPSEEK_API_KEY", "")
 DEEPSEEK_BASE_URL = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1").rstrip("/")
-AI_MODEL = (
+AI_MODEL = _usable_model(
     os.environ.get("DEEPSEEK_MODEL")
     or (CLAUDE_DEEPSEEK.get("model") if not DEEPSEEK_KEY else "")
-    or "deepseek-chat"
 )
 _deepseek_client = openai.OpenAI(
     api_key=DEEPSEEK_KEY, base_url=DEEPSEEK_BASE_URL

@@ -468,6 +468,15 @@ class ParseHupuTranslateTests(unittest.TestCase):
         self.assertEqual(items[0]["comments"], 557)
 
 
+class ModelSelectionTests(unittest.TestCase):
+    def test_never_uses_pro(self):
+        from src.ai import _usable_model
+        self.assertEqual(_usable_model("deepseek-v4-pro"), "deepseek-flash")
+        self.assertEqual(_usable_model("deepseek-pro"), "deepseek-flash")
+        self.assertEqual(_usable_model("deepseek-flash[1m]"), "deepseek-flash[1m]")
+        self.assertEqual(_usable_model(""), "deepseek-flash")
+
+
 class SummaryFilterTests(unittest.TestCase):
     def test_includes_world_china_tech_finance(self):
         from src.ai import summary_allowed
