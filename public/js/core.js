@@ -14,25 +14,29 @@ export const SOURCE_GROUPS = [
   { key: "sports",    label: "体育" },
 ];
 
+// Each source carries its own visual identity:
+//   mark    — short glyph shown in the column's brand tile
+//   tagline — one-line editorial descriptor under the column name
+//   persona — typographic / layout family (see styles.css §14)
 export const SOURCES = [
-  { key: "zhihu",      label: "知乎热榜",       accent: "#0066ff", group: "hot" },
-  { key: "linux_do_top", label: "LINUX DO 热榜", accent: "#0a8ed6", group: "hot" },
-  { key: "hn",         label: "Hacker News",    accent: "#f0652f", group: "hot" },
-  { key: "google_zh",  label: "Google News 中国", accent: "#34a853", group: "hot" },
-  { key: "reuters",    label: "路透社",         accent: "#ff8000", group: "general" },
-  { key: "bbc",        label: "BBC",            accent: "#b80000", group: "general" },
-  { key: "guardian",   label: "卫报",           accent: "#052962", group: "general" },
-  { key: "washingtonpost", label: "华盛顿邮报", accent: "#1a1a1a", group: "general" },
-  { key: "atlantic",   label: "大西洋周刊",     accent: "#111111", group: "general" },
-  { key: "newyorker",  label: "纽约客",         accent: "#e60000", group: "general" },
-  { key: "bloomberg",  label: "彭博社",         accent: "#0068ff", group: "business" },
-  { key: "economist",  label: "经济学人",       accent: "#d71920", group: "business" },
-  { key: "verge",      label: "The Verge",      accent: "#e2127a", group: "tech" },
-  { key: "mit_tech",   label: "MIT 科技评论",   accent: "#ff5a00", group: "tech" },
-  { key: "linux_do",   label: "LINUX DO",       accent: "#0088cc", group: "tech" },
-  { key: "hupu_nba",   label: "虎扑-篮球",     accent: "#c41230", group: "sports" },
-  { key: "hupu_soccer", label: "虎扑-足球",     accent: "#019f4b", group: "sports" },
-  { key: "hupu_lol",   label: "虎扑-LOL",      accent: "#6b3fa0", group: "sports" },
+  { key: "zhihu",      label: "知乎热榜",       accent: "#0066ff", group: "hot",      persona: "community",  mark: "知",   tagline: "中文互联网在热议什么" },
+  { key: "linux_do_top", label: "LINUX DO 热榜", accent: "#0a8ed6", group: "hot",      persona: "community",  mark: "热",   tagline: "社区每日高赞话题" },
+  { key: "hn",         label: "Hacker News",    accent: "#f0652f", group: "hot",      persona: "tech",       mark: "Y",    tagline: "技术圈的风向标" },
+  { key: "google_zh",  label: "Google News 中国", accent: "#34a853", group: "hot",     persona: "aggregator", mark: "G",    tagline: "中文头条一屏聚合" },
+  { key: "reuters",    label: "路透社",         accent: "#ff8000", group: "general",  persona: "wire",       mark: "R",    tagline: "全球第一手快讯" },
+  { key: "bbc",        label: "BBC",            accent: "#b80000", group: "general",  persona: "wire",       mark: "BBC",  tagline: "世界新闻的基准" },
+  { key: "guardian",   label: "卫报",           accent: "#052962", group: "general",  persona: "paper",      mark: "G",    tagline: "自由派的全球视角" },
+  { key: "washingtonpost", label: "华盛顿邮报", accent: "#1a1a1a", group: "general",  persona: "paper",      mark: "W",    tagline: "美国政治的现场" },
+  { key: "atlantic",   label: "大西洋周刊",     accent: "#111111", group: "general",  persona: "paper",      mark: "A",    tagline: "值得慢读的观念" },
+  { key: "newyorker",  label: "纽约客",         accent: "#e60000", group: "general",  persona: "paper",      mark: "N",    tagline: "故事、评论与现场" },
+  { key: "bloomberg",  label: "彭博社",         accent: "#0068ff", group: "business", persona: "wire",       mark: "B",    tagline: "市场与资本的温度" },
+  { key: "economist",  label: "经济学人",       accent: "#d71920", group: "business", persona: "paper",      mark: "E",    tagline: "全球政经深度分析" },
+  { key: "verge",      label: "The Verge",      accent: "#e2127a", group: "tech",     persona: "tech",       mark: "V",    tagline: "科技与文化的交汇" },
+  { key: "mit_tech",   label: "MIT 科技评论",   accent: "#ff5a00", group: "tech",     persona: "paper",      mark: "MIT",  tagline: "技术如何改变世界" },
+  { key: "linux_do",   label: "LINUX DO",       accent: "#0088cc", group: "tech",     persona: "community",  mark: "L",    tagline: "开发者的最新讨论" },
+  { key: "hupu_nba",   label: "虎扑-篮球",     accent: "#c41230", group: "sports",    persona: "sports",     mark: "篮",   tagline: "JRs 的篮球场" },
+  { key: "hupu_soccer", label: "虎扑-足球",     accent: "#019f4b", group: "sports",    persona: "sports",     mark: "足",   tagline: "JRs 的足球场" },
+  { key: "hupu_lol",   label: "虎扑-LOL",      accent: "#6b3fa0", group: "sports",    persona: "sports",     mark: "LOL",  tagline: "召唤师峡谷热议" },
 ];
 
 export const MAX_ITEMS_PER_TAB     = 50;
@@ -139,6 +143,9 @@ export const groupScrollState = new Map();
 // Zhihu hot list) — preserve the server order instead of sorting by time.
 const RANKED_SOURCES = new Set(["zhihu", "google_zh", "linux_do_top", "hupu_nba", "hupu_soccer", "hupu_lol", "hn"]);
 
+// Ranked sources whose position is meaningful enough to show as a badge.
+export const SHOW_RANK_SOURCES = new Set(["zhihu", "google_zh", "linux_do_top", "hn"]);
+
 /** One entry per source in the active group.  Ranked sources keep
  *  server order; the rest are sorted newest-first. */
 export function groupColumns() {
@@ -151,7 +158,15 @@ export function groupColumns() {
       items.sort((a, b) => (b.publishedAt || "").localeCompare(a.publishedAt || ""));
     }
     items = items.slice(0, MAX_ITEMS_PER_TAB);
-    return { source: source.key, label: source.label, accent: source.accent, items };
+    return {
+      source: source.key,
+      label: source.label,
+      accent: source.accent,
+      persona: source.persona,
+      mark: source.mark,
+      tagline: source.tagline,
+      items,
+    };
   });
 }
 

@@ -385,40 +385,363 @@ h1 {
 }
 
 .column-head {
+  position: relative;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: var(--space-xs);
-  padding: var(--space-xs) var(--space-sm);
-  border-bottom: 1px solid var(--line);
-  background: var(--soft);
+  padding: calc(var(--space-xs) + 2px) var(--space-sm) var(--space-xs);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 10%, var(--soft)) 0%,
+    var(--soft) 100%
+  );
   font-size: var(--text-sm);
   font-weight: 700;
-  line-height: 1.3;
+  line-height: 1.25;
   color: var(--ink);
 }
 
-.column-dot {
+/* Source accent strip above every masthead */
+.column-head::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: var(--accent);
+}
+
+/* Brand tile (monogram) — each source gets its own glyph and tint */
+.column-mark {
   flex: 0 0 auto;
-  width: clamp(5px, 0.35vw + 4px, 8px);
-  height: clamp(5px, 0.35vw + 4px, 8px);
-  border-radius: 50%;
-  background: var(--accent, var(--ink));
+  width: clamp(22px, 1.1vw + 18px, 27px);
+  height: clamp(22px, 1.1vw + 18px, 27px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: var(--accent);
+  color: #fff;
+  font-family: var(--font-body);
+  font-size: clamp(8px, 0.3vw + 7px, 10px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24),
+              0 1px 2px rgba(25, 27, 31, 0.14);
+}
+
+.column-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 
 .column-name {
-  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 1.2;
+}
+
+.column-tagline {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--text-2xs);
+  font-style: normal;
+  font-weight: 500;
+  line-height: 1.2;
+  opacity: 0.92;
 }
 
 .column-count {
   flex: 0 0 auto;
-  color: var(--muted);
+  min-width: 22px;
+  height: 18px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: color-mix(in srgb, var(--accent) 70%, var(--ink));
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* ---- Per-source mastheads ---- */
+
+/* Paper: serif editorial masthead */
+.column[data-persona="paper"] .column-name {
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 740;
+  letter-spacing: -0.01em;
+}
+
+.column[data-persona="paper"] .column-tagline {
+  font-family: var(--font-display);
+  font-style: italic;
+}
+
+/* Wire: uppercase, letter-spaced news-agency slug */
+.column[data-persona="wire"] .column-name {
+  font-family: var(--font-body);
   font-size: var(--text-xs);
-  font-weight: 650;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.column[data-persona="wire"] .column-tagline {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.01em;
+}
+
+/* Tech: terminal-flavoured monospace wordmark */
+.column[data-persona="tech"] .column-name {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+/* Community: compact, confident sans */
+.column[data-persona="community"] .column-name {
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 750;
+  letter-spacing: 0.01em;
+}
+
+.column[data-persona="community"] .column-tagline {
+  font-family: var(--font-mono);
+}
+
+/* Aggregator: quiet headline feed */
+.column[data-persona="aggregator"] .column-name {
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 750;
+}
+
+/* Sports: heavy, shouty */
+.column[data-persona="sports"] .column-name {
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.column[data-persona="sports"] .column-tagline {
+  font-style: italic;
+}
+
+/* -- Individual brand marks -- */
+
+.column[data-source="bbc"] .column-mark {
+  border-radius: 3px;
+  font-size: 7.5px;
+  letter-spacing: 0.03em;
+}
+
+.column[data-source="hn"] .column-mark {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.column[data-source="zhihu"] .column-mark {
+  font-size: 14px;
+}
+
+.column[data-source="linux_do"] .column-mark,
+.column[data-source="linux_do_top"] .column-mark {
+  font-family: var(--font-mono);
+}
+
+.column[data-source="linux_do_top"] .column-mark {
+  font-size: 13px;
+}
+
+.column[data-source="newyorker"] .column-mark {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 14px;
+  background: #101010;
+  color: #f6f1e7;
+}
+
+.column[data-source="washingtonpost"] .column-mark,
+.column[data-source="atlantic"] .column-mark,
+.column[data-source="guardian"] .column-mark,
+.column[data-source="reuters"] .column-mark {
+  font-family: var(--font-display);
+  font-size: 14px;
+}
+
+.column[data-source="economist"] .column-mark {
+  background: #fff;
+  color: #d71920;
+  font-family: var(--font-display);
+  font-size: 14px;
+}
+
+.column[data-source="mit_tech"] .column-mark {
+  background: #101010;
+  color: #ff5a00;
+  font-size: 7.5px;
+  letter-spacing: 0.02em;
+}
+
+.column[data-source="verge"] .column-name {
+  font-family: var(--font-body);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.column[data-source="verge"] .column-mark {
+  border-radius: var(--radius-full);
+  font-family: var(--font-body);
+  font-style: italic;
+  font-size: 13px;
+}
+
+.column[data-source="hupu_nba"] .column-mark,
+.column[data-source="hupu_soccer"] .column-mark {
+  font-size: 12px;
+}
+
+.column[data-source="hupu_lol"] .column-mark {
+  font-size: 8px;
+}
+
+/* -- Signature mastheads -- */
+
+/* Atlantic: inverted black masthead */
+.column[data-source="atlantic"] .column-head {
+  background: linear-gradient(180deg, #171717 0%, #101010 100%);
+  border-bottom-color: #050505;
+  color: #f4f1ea;
+}
+
+.column[data-source="atlantic"] .column-head::before {
+  background: #f4f1ea;
+}
+
+.column[data-source="atlantic"] .column-mark {
+  background: #f4f1ea;
+  color: #111;
+}
+
+.column[data-source="atlantic"] .column-tagline {
+  color: rgba(244, 241, 234, 0.62);
+}
+
+.column[data-source="atlantic"] .column-count {
+  background: rgba(255, 255, 255, 0.14);
+  color: #f4f1ea;
+}
+
+/* Economist: the red plate */
+.column[data-source="economist"] .column-head {
+  background: linear-gradient(180deg, #e02229 0%, #d71920 100%);
+  border-bottom-color: #a80f15;
+  color: #fff;
+}
+
+.column[data-source="economist"] .column-head::before {
+  background: #8f0c11;
+}
+
+.column[data-source="economist"] .column-tagline {
+  color: rgba(255, 255, 255, 0.76);
+}
+
+.column[data-source="economist"] .column-count {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+/* New Yorker: warm paper masthead */
+.column[data-source="newyorker"] .column-head {
+  background: linear-gradient(180deg, #faf5ec 0%, #f3ecdf 100%);
+  border-bottom-color: #e4d8c5;
+}
+
+.column[data-source="newyorker"] .column-head::before {
+  background: #e60000;
+}
+
+.column[data-source="newyorker"] .column-name {
+  font-style: italic;
+}
+
+body.theme-dark .column[data-source="newyorker"] .column-head {
+  background: linear-gradient(180deg, #221e19 0%, #1b1814 100%);
+  border-bottom-color: #3a3127;
+}
+
+/* Washington Post: newspaper double rule */
+.column[data-source="washingtonpost"] .column-head {
+  border-bottom: 3px double color-mix(in srgb, #1a1a1a 50%, var(--line));
+}
+
+body.theme-dark .column[data-source="washingtonpost"] .column-head {
+  border-bottom-color: color-mix(in srgb, #e8ecf1 32%, var(--line));
+}
+
+/* Google News: four-colour strip + conic mark */
+.column[data-source="google_zh"] .column-head::before {
+  background: linear-gradient(
+    90deg,
+    #4285f4 0 25%,
+    #ea4335 25% 50%,
+    #fbbc05 50% 75%,
+    #34a853 75% 100%
+  );
+}
+
+.column[data-source="google_zh"] .column-mark {
+  background:
+    linear-gradient(#fff, #fff) padding-box,
+    conic-gradient(
+      from 210deg,
+      #4285f4,
+      #ea4335,
+      #fbbc05,
+      #34a853,
+      #4285f4
+    ) border-box;
+  border: 2px solid transparent;
+  color: #4285f4;
+}
+
+/* Hupu: jersey pinstripes */
+.column[data-source="hupu_nba"] .column-head,
+.column[data-source="hupu_soccer"] .column-head,
+.column[data-source="hupu_lol"] .column-head {
+  background-image:
+    repeating-linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--accent) 12%, transparent) 0 6px,
+      transparent 6px 12px
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--accent) 12%, var(--soft)) 0%,
+      var(--soft) 100%
+    );
 }
 
 .column-list {
@@ -487,10 +810,10 @@ h1 {
   }
 }
 
-/* Hover (non-touch devices) */
+/* Hover (non-touch devices) — tinted by each source's accent */
 @media (hover: hover) {
   .story:not(.read):not(.selected):hover {
-    border-color: var(--line-strong);
+    border-color: color-mix(in srgb, var(--source-color, var(--line-strong)) 42%, var(--line-strong));
     box-shadow: var(--shadow-md);
   }
 }
@@ -644,6 +967,26 @@ h1 {
   display: inline-flex;
   align-items: center;
   gap: var(--space-xs);
+}
+
+/* Rank numeral for explicitly ordered columns (Zhihu, HN, Google, LINUX DO) */
+.rank-badge {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  justify-content: center;
+  min-width: 21px;
+  height: 16px;
+  padding: 0 4px;
+  margin: 0 0 3px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--source-color, var(--ink)) 12%, transparent);
+  color: color-mix(in srgb, var(--source-color, var(--ink)) 74%, var(--ink));
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.04em;
 }
 
 .live-badge {
@@ -1192,6 +1535,180 @@ h1 {
 
 /* Reuters: taller hero image */
 .story-reuters { --img-height: clamp(140px, 24vw, 210px); }
+
+/* ---- Per-source card identities ---- */
+
+/* HN: compact terminal list */
+.story-hn .title {
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.story-hn .card-time { font-family: var(--font-mono); }
+
+.story-hn .rank-badge {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  background: transparent;
+  color: var(--source-color);
+  font-size: 11px;
+}
+
+/* Zhihu: hot-list blue rail + prominent rank */
+.story-zhihu {
+  border-left: 2px solid color-mix(in srgb, var(--source-color) 40%, var(--line));
+}
+
+.story-zhihu .title {
+  font-family: var(--font-body);
+  font-weight: 720;
+}
+
+.story-zhihu .rank-badge {
+  min-width: 26px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-md);
+  background: var(--source-color);
+  color: #fff;
+  font-size: 11px;
+}
+
+/* LINUX DO: forum-thread rail */
+.story-linux_do,
+.story-linux_do_top {
+  border-left: 2px solid color-mix(in srgb, var(--source-color) 36%, var(--line));
+}
+
+.story-linux_do .title,
+.story-linux_do_top .title {
+  font-family: var(--font-body);
+  font-weight: 680;
+  line-height: 1.4;
+}
+
+.story-linux_do .card-time,
+.story-linux_do_top .card-time { font-family: var(--font-mono); }
+
+/* Google News: quiet headline aggregator */
+.story-google_zh .title {
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  font-weight: 720;
+  line-height: 1.4;
+}
+
+.story-google_zh .publisher-badge {
+  background: color-mix(in srgb, var(--source-color) 10%, var(--soft));
+  color: color-mix(in srgb, var(--source-color) 62%, var(--ink));
+}
+
+/* Google News items use <summary> for the publisher name — not prose. */
+.story-washingtonpost .summary { display: none; }
+
+/* Reuters / BBC: wire-service sans headlines */
+.story-reuters .title,
+.story-bbc .title {
+  font-family: var(--font-body);
+  font-size: var(--text-md);
+  font-weight: 760;
+  line-height: 1.26;
+  letter-spacing: -0.005em;
+}
+
+.story-reuters .card-time,
+.story-bbc .card-time { font-family: var(--font-mono); }
+
+/* Bloomberg: market-terminal metadata */
+.story-bloomberg .title {
+  font-family: var(--font-body);
+  font-weight: 740;
+}
+
+.story-bloomberg .card-time { font-family: var(--font-mono); }
+
+/* Guardian / New Yorker: italic standfirsts */
+.story-guardian .summary,
+.story-newyorker .summary { font-style: italic; }
+
+/* Verge: loud sans headlines + magenta rail */
+.story-verge {
+  border-left: 3px solid color-mix(in srgb, var(--source-color) 55%, var(--line));
+}
+
+.story-verge .title {
+  font-family: var(--font-body);
+  font-weight: 820;
+  letter-spacing: -0.018em;
+  line-height: 1.28;
+}
+
+/* Hupu: club-colour rails */
+.story-hupu_nba,
+.story-hupu_soccer,
+.story-hupu_lol {
+  border-left: 3px solid color-mix(in srgb, var(--source-color) 62%, var(--line));
+}
+
+.story-hupu_nba .title,
+.story-hupu_soccer .title,
+.story-hupu_lol .title {
+  font-family: var(--font-body);
+  font-weight: 740;
+}
+
+/* Editorial kicker rules for magazine sources */
+.story-economist .story-body::before,
+.story-atlantic .story-body::before,
+.story-newyorker .story-body::before,
+.story-mit_tech .story-body::before {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 2px;
+  margin-bottom: 6px;
+  background: var(--source-color);
+  opacity: 0.75;
+}
+
+/* New Yorker: flat magazine list — no card boxes, just rules */
+.column[data-source="newyorker"] .column-list {
+  gap: 0;
+  padding: 0 var(--space-sm);
+}
+
+.column[data-source="newyorker"] .story {
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.column[data-source="newyorker"] .story:last-child { border-bottom: 0; }
+
+.column[data-source="newyorker"] .story .story-body {
+  padding: var(--space-sm) 0;
+}
+
+.column[data-source="newyorker"] .story .media {
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+}
+
+.column[data-source="newyorker"] .story.read { background: transparent; }
+
+@media (hover: hover) {
+  .column[data-source="newyorker"] .story:not(.read):not(.selected):hover {
+    border-color: transparent;
+    border-bottom-color: var(--line-strong);
+    background: color-mix(in srgb, var(--source-color) 3%, transparent);
+    box-shadow: none;
+  }
+}
 
 /* Lazy-loaded og:image cards */
 .story.lazy-image-loaded {

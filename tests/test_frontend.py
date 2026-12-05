@@ -217,6 +217,23 @@ class FrontendTests(unittest.TestCase):
         cards = self._page.locator(".story")
         self.assertGreaterEqual(cards.count(), 1)
 
+    def test_column_masthead_identity(self):
+        """Each column shows its brand mark, tagline and persona."""
+        self._go()
+        column = self._page.locator('.column[data-source="hn"]')
+        self.assertEqual(column.get_attribute("data-persona"), "tech")
+        self.assertEqual(column.locator(".column-mark").text_content(), "Y")
+        self.assertEqual(column.locator(".column-tagline").text_content(), "技术圈的风向标")
+        self.assertEqual(column.locator(".column-count").text_content(), "3")
+
+    def test_rank_badges_for_ranked_source(self):
+        """Ranked columns (HN here) number their cards in list order."""
+        self._go()
+        badges = self._page.locator('.column[data-source="hn"] .story .rank-badge')
+        self.assertEqual(badges.count(), 3)
+        self.assertEqual(badges.nth(0).text_content(), "01")
+        self.assertEqual(badges.nth(2).text_content(), "03")
+
     def test_category_switch(self):
         """Clicking a different tab changes active state."""
         self._go()

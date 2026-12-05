@@ -4,7 +4,7 @@
 
 import { $, $$, toText, formatRelativeTime, isLiveTitle, escapeHtml } from './utils.js';
 import {
-  state, SOURCES, SOURCE_GROUPS,
+  state, SOURCES, SOURCE_GROUPS, SHOW_RANK_SOURCES,
   activeGroupSources, sourceCount, setActiveGroup,
   findItemById, markRead,
   groupColumns, displayedItems,
@@ -106,7 +106,7 @@ function renderCategoryTabs() {
 // Rendering: Article cards
 // =========================================================================
 
-function renderArticle(item) {
+function renderArticle(item, index = 0) {
   const node   = els.template.content.firstElementChild.cloneNode(true);
   const mainUrl   = item.url || item.discussionUrl || "#";
   const hasImage  = state.withImages && Boolean(item.image);
@@ -168,6 +168,9 @@ function renderArticle(item) {
     summary.title = item.summaryOriginal;
   }
 
+  // --- Rank badge (ranked / community columns) ---
+  addRankBadge(node, sourceKey, index);
+
   // --- Links row ---
   const links = node.querySelector(".links");
 
@@ -205,6 +208,21 @@ function tryMarkRead(item, node) {
   if (markRead(item)) {
     node.classList.add("read");
   }
+}
+
+/** Show the card's position for columns that are explicitly ranked
+ *  (Zhihu hot list, HN top stories, Google News, LINUX DO daily top). */
+function addRankBadge(node, sourceKey, index) {
+  if (!SHOW_RANK_SOURCES.has(sourceKey)) return;
+  const body = node.querySelector(".story-body");
+  if (!body) return;
+
+  const rank = index + 1;
+  const badge = document.createElement("span");
+  badge.className = "rank-badge";
+  badge.textContent = String(rank).padStart(2, "0");
+  badge.title = `第 ${rank} 位`;
+  body.insertBefore(badge, body.firstChild);
 }
 
 // Registry: source-specific card features.  Each function receives
@@ -483,8 +501,56 @@ function observeCardsForTranslation() {
 
 function renderColumnBody(column) {
   const frag = document.createDocumentFragment();
-  column.items.forEach((item) => frag.append(renderArticle(item)));
+  column.items.forEach((item, index) => frag.append(renderArticle(item, index)));
   return frag;
+}
+
+/** Build a column's masthead: brand tile + name/tagline + item count. */
+function buildColumnHead(meta, count) {
+  const head = document.createElement("div");
+  head.className = "column-head";
+
+  const mark = document.createElement("span");
+  mark.className = "column-mark";
+  mark.textContent = meta.mark || (meta.label || "?").slice(0, 1);
+  mark.setAttribute("aria-hidden", "true");
+
+  const heading = document.createElement("span");
+  heading.className = "column-heading";
+
+  const name = document.createElement("span");
+  name.className = "column-name";
+  name.textContent = meta.label || "";
+  heading.append(name);
+
+  if (meta.tagline) {
+    const tagline = document.createElement("span");
+    tagline.className = "column-tagline";
+    tagline.textContent = meta.tagline;
+    heading.append(tagline);
+  }
+
+  const countEl = document.createElement("b");
+  countEl.className = "column-count";
+  countEl.textContent = count;
+
+  head.append(mark, heading, countEl);
+  return head;
+}
+
+/** Build an empty column shell (masthead + scrollable card list). */
+function buildColumnElement(meta, count) {
+  const columnEl = document.createElement("section");
+  columnEl.className = "column";
+  columnEl.dataset.source = meta.key;
+  if (meta.persona) columnEl.dataset.persona = meta.persona;
+  columnEl.style.setProperty("--accent", meta.accent || "#191b1f");
+
+  const list = document.createElement("div");
+  list.className = "column-list";
+
+  columnEl.append(buildColumnHead(meta, count), list);
+  return { columnEl, list };
 }
 
 function renderSkeletonColumns() {
@@ -492,29 +558,13 @@ function renderSkeletonColumns() {
   const frag = document.createDocumentFragment();
 
   sources.forEach((source) => {
-    const columnEl = document.createElement("section");
-    columnEl.className = "column";
-    columnEl.dataset.source = source.key;
-    columnEl.style.setProperty("--accent", source.accent || "#191b1f");
-
-    const head = document.createElement("div");
-    head.className = "column-head";
-    head.innerHTML = [
-      '<span class="column-dot"></span>',
-      `<span class="column-name">${source.label}</span>`,
-      '<b class="column-count">-</b>',
-    ].join("");
-
-    const list = document.createElement("div");
-    list.className = "column-list";
+    const { columnEl, list } = buildColumnElement(source, "-");
     for (let i = 0; i < 5; i++) {
       const sk = document.createElement("div");
       sk.className = "story-skeleton";
       sk.innerHTML = '<div class="skeleton-line w70 h18"></div><div class="skeleton-line w90"></div><div class="skeleton-line w40"></div>';
       list.appendChild(sk);
     }
-
-    columnEl.append(head, list);
     frag.append(columnEl);
   });
 
@@ -536,24 +586,16 @@ function renderColumns() {
   const frag = document.createDocumentFragment();
 
   columns.forEach((col) => {
-    const columnEl = document.createElement("section");
-    columnEl.className = "column";
-    columnEl.dataset.source = col.source;
-    columnEl.style.setProperty("--accent", col.accent || "#191b1f");
+    const { columnEl, list } = buildColumnElement({
+      key: col.source,
+      label: col.label,
+      accent: col.accent,
+      persona: col.persona,
+      mark: col.mark,
+      tagline: col.tagline,
+    }, sourceCount(col.source));
 
-    const head = document.createElement("div");
-    head.className = "column-head";
-    head.innerHTML = [
-      '<span class="column-dot"></span>',
-      `<span class="column-name">${col.label}</span>`,
-      `<b class="column-count">${sourceCount(col.source)}</b>`,
-    ].join("");
-
-    const list = document.createElement("div");
-    list.className = "column-list";
     list.append(renderColumnBody(col));
-
-    columnEl.append(head, list);
     frag.append(columnEl);
   });
 
