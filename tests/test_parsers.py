@@ -489,7 +489,9 @@ class SummaryFilterTests(unittest.TestCase):
             {"source": "bbc", "title": "某条新闻", "summary": "摘要", "url": "https://x"}
         ])
         self.assertIn("AI 观点与预测", prompt)
-        self.assertIn("不要把预测写成既成事实", prompt)
+        self.assertIn("概率约", prompt)
+        self.assertIn("观察信号", prompt)
+        self.assertIn("具体到月份或季度", prompt)
 
 
 class TranslationSourceTests(unittest.TestCase):
