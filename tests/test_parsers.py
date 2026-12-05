@@ -451,6 +451,22 @@ class StreamFeedTests(unittest.TestCase):
         self.assertEqual(events[-1]["errors"], [])
 
 
+class SummaryFilterTests(unittest.TestCase):
+    def test_includes_world_china_tech_finance(self):
+        from src.ai import summary_allowed
+        for key in (
+            "bbc", "reuters", "guardian", "washingtonpost", "atlantic",
+            "economist", "bloomberg", "verge", "mit_tech",
+            "google_zh", "hn", "nodeseek", "v2ex",
+        ):
+            self.assertTrue(summary_allowed({"source": key}), key)
+
+    def test_excludes_sports_and_social_hot(self):
+        from src.ai import summary_allowed
+        for key in ("zhihu", "hupu_nba", "hupu_soccer", "hupu_lol"):
+            self.assertFalse(summary_allowed({"source": key}), key)
+
+
 class TranslationSourceTests(unittest.TestCase):
     def setUp(self):
         import src.ai

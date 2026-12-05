@@ -107,6 +107,19 @@ def should_translate_summary(source_key):
 
 SUMMARY_LIMITER = RateLimiter(max_calls=5, period=60)
 SUMMARY_MAX_ITEMS = 650
+
+# AI 总结只关注：世界大事 / 中国相关 / 科技 / 财经。
+# 按来源 category 过滤，体育(hupu)、社会热点(zhihu)不进入总结；
+# google_zh 承载中国新闻，HN/NodeSeek 虽是 hot 但内容偏科技，单独放行。
+SUMMARY_CATEGORIES = {"general", "business", "tech"}
+SUMMARY_EXTRA_SOURCES = {"google_zh", "hn", "nodeseek"}
+
+
+def summary_allowed(item):
+    source = (item or {}).get("source", "")
+    if source in SUMMARY_EXTRA_SOURCES:
+        return True
+    return SOURCES.get(source, {}).get("category") in SUMMARY_CATEGORIES
 TRANSLATE_LIMITER = RateLimiter(max_calls=30, period=60)
 TRANSLATE_MAX_ITEMS = 100
 
@@ -429,47 +442,39 @@ def _build_summary_data(items):
 
     today_str = datetime.now(timezone.utc).strftime("%Y年%m月%d日")
     prompt = (
-        f"你是一位《经济学人》（The Economist）周刊风格的资深编辑。"
-        f"以下是{today_str}前后全球新闻标题汇总，每条新闻有唯一编号。\n\n"
+        f"你是一位资深国际新闻编辑。以下是{today_str}前后的全球新闻标题汇总，每条新闻有唯一编号。\n\n"
         + "\n".join(numbered_lines)
         + "\n\n"
-        f"请用中文撰写一份「本周世界」风格的要闻简报（700字以内），"
-        f"严格按以下固定板块与顺序输出。\n\n"
-        f"格式要求：\n"
-        f"- 每个板块以 **板块名** 作为标题，独占一行\n"
-        f"- 板块下每条要点以 \"- \" 开头分行列出，简明如电讯\n"
-        f"- 每条要点末尾标注引用的新闻编号，如 [0]、[2][5]\n"
-        f"- 没有相关新闻的板块直接跳过，不要输出空板块\n"
-        f"- 「本周世界」两栏用简短一句话速览；「领袖」给出编辑视角的趋势判断；"
-        f"其余板块为地区或主题要闻\n\n"
-        f"板块顺序：\n"
-        f"1. **本周世界｜政治** — 全球政治、冲突、外交、选举速览\n"
-        f"2. **本周世界｜商业** — 全球商业、市场、央行、宏观经济速览\n"
-        f"3. **领袖** — 本周最值得关注的趋势或判断（编辑视角，1–2 条）\n"
-        f"4. **美国与美洲**\n"
-        f"5. **欧洲**\n"
-        f"6. **亚洲**\n"
-        f"7. **中国** — 集中汇总所有与中国相关的新闻\n"
-        f"8. **中东与非洲**\n"
-        f"9. **商业与金融** — 企业动态、产业变迁、投融资、宏观与贸易\n"
-        f"10. **科技** — AI、航天、生物医药、互联网\n"
-        f"11. **文化与社会** — 文化、艺术、社会议题\n\n"
-        f"输出示例：\n"
-        f"**本周世界｜政治**\n"
-        f"- 中东局势持续紧张，多国呼吁停火 [3][7]\n"
-        f"- 欧盟通过新数据保护法案 [12]\n\n"
-        f"**本周世界｜商业**\n"
-        f"- 美联储维持利率不变，通胀压力仍在 [0]\n\n"
-        f"**领袖**\n"
-        f"- 全球供应链正从效率优先转向安全优先，重塑产业格局 [5][9]\n\n"
-        f"【重要】严格遵循上述格式与板块顺序。每个要点必须带编号引用。"
-        f"语言克制、简洁、有判断力，像《经济学人》的电讯与简报。"
+        "请用中文撰写一份要闻简报（800字以内），只关注以下四类新闻：世界大事、中国相关、科技、财经。"
+        "体育、娱乐、明星、社会趣闻和纯地方新闻一律忽略，不要为它们设置板块。\n\n"
+        "格式要求：\n"
+        "- 每个板块名用 **板块名** 独占一行\n"
+        "- 每条要点以 \"- \" 开头分行列出，末尾标注引用编号，如 [0]、[2][5]\n"
+        "- 没有相关新闻的板块直接跳过，不要输出空板块\n"
+        "- 与中国相关的条目（含港澳台）优先放进「中国」，不要重复放进科技或财经\n\n"
+        "板块与顺序（只允许这四个）：\n"
+        "1. **世界大事** — 全球政治、冲突、外交、选举、地缘政治\n"
+        "2. **中国** — 与中国相关的政治、经济、社会、科技、外交\n"
+        "3. **科技** — AI、互联网、半导体、航天、生物医药、能源技术\n"
+        "4. **财经** — 市场、央行、宏观经济、企业、贸易、投融资\n\n"
+        "输出示例：\n"
+        "**世界大事**\n"
+        "- 中东停火谈判进入关键阶段，多方仍未达成一致 [3][7]\n\n"
+        "**中国**\n"
+        "- 中国出台新一轮稳增长政策，市场关注信贷投放 [12]\n\n"
+        "**科技**\n"
+        "- 多家公司发布新一代 AI 芯片，算力竞争升温 [0][9]\n\n"
+        "**财经**\n"
+        "- 美联储维持利率不变，通胀压力仍在 [5]\n\n"
+        "【重要】只输出上述四个板块，严格按顺序；每条必须带编号引用；"
+        "语言克制、简洁、有判断力，像《经济学人》的电讯与简报。"
     )
     return prompt, sources
 
 
 def summary_events(items):
     """Stream AI-generated daily news summary for the given items."""
+    items = [item for item in (items or []) if summary_allowed(item)]
     if not items:
         yield {"type": "error", "message": "没有可总结的内容"}
         return
