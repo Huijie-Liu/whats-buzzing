@@ -151,7 +151,12 @@ class ParseReutersSitemapTests(unittest.TestCase):
 
 class ParseDiscourseTests(unittest.TestCase):
     def test_parses_discourse_rss_with_image_and_strips_noise(self):
-        meta = SOURCES["linux_do"]
+        meta = {
+            "label": "LINUX DO",
+            "short": "LINUX DO",
+            "accent": "#0088cc",
+            "home": "https://linux.do/new",
+        }
         raw = b"""<?xml version="1.0"?>
 <rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:discourse="http://www.discourse.org/">
   <channel>
@@ -457,7 +462,7 @@ class TranslationSourceTests(unittest.TestCase):
         src.ai.ai_translation_available = self._old_available
 
     def test_chinese_sources_not_translatable(self):
-        for key in ("zhihu", "google_zh", "linux_do", "linux_do_top"):
+        for key in ("zhihu", "google_zh", "v2ex", "nodeseek"):
             self.assertFalse(should_translate_source(key), f"{key} should not translate")
 
     def test_english_sources_translatable(self):

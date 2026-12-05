@@ -65,18 +65,21 @@ SOURCES = {
         "story_limit": 20,
         "feeds": ["https://www.economist.com/latest/rss.xml"],
     },
+    # Reuters 官方 sitemap 现在对服务器 IP 一律 401（Cloudflare），
+    # 改用 Google News 的站内搜索 feed，和 WaPo 同一套方案。
     "reuters": {
         "label": "路透社",
         "short": "Reuters",
-        "kind": "reuters_sitemap",
+        "kind": "google_rss",
         "home": "https://www.reuters.com/",
         "accent": "#ff8000",
         "category": "general",
         "story_limit": 20,
         "feeds": [
-            "https://www.reuters.com/arc/outboundfeeds/news-sitemap/?outputType=xml",
-            "https://www.reuters.com/arc/outboundfeeds/news-sitemap/?outputType=xml&from=100",
-            "https://www.reuters.com/arc/outboundfeeds/news-sitemap/?outputType=xml&from=200",
+            "https://news.google.com/rss/search?q=site:reuters.com+when:2d&hl=en-US&gl=US&ceid=US:en",
+            "https://news.google.com/rss/search?q=site:reuters.com/world+when:2d&hl=en-US&gl=US&ceid=US:en",
+            "https://news.google.com/rss/search?q=site:reuters.com/business+when:2d&hl=en-US&gl=US&ceid=US:en",
+            "https://news.google.com/rss/search?q=site:reuters.com/technology+when:2d&hl=en-US&gl=US&ceid=US:en",
         ],
     },
     "bloomberg": {
@@ -218,33 +221,28 @@ SOURCES = {
             "https://news.google.com/rss/search?q=site:washingtonpost.com/technology+when:2d&hl=en-US&gl=US&ceid=US:en",
         ],
     },
-    "linux_do": {
-        "label": "LINUX DO",
-        "short": "LINUX DO",
-        "kind": "discourse",
-        "home": "https://linux.do/new",
-        "accent": "#0088cc",
+    # linux.do 的 RSS 被 Cloudflare「Just a moment」拦截，服务器侧无法取到，
+    # 换成同样偏技术/热点的 V2EX 与 NodeSeek。
+    "v2ex": {
+        "label": "V2EX",
+        "short": "V2EX",
+        "kind": "atom",
+        "home": "https://v2ex.com/",
+        "accent": "#333333",
         "category": "tech",
         "story_limit": 20,
-        "feeds": ["https://linux.do/latest.rss"],
-        "headers": {
-            "User-Agent": USER_AGENT,
-            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-        },
+        # www 主机的 TLS 握手在 Python/curl_cffi 下会失败，裸域正常
+        "feeds": ["https://v2ex.com/index.xml"],
     },
-    "linux_do_top": {
-        "label": "LINUX DO 热榜",
-        "short": "LINUX DO 热榜",
-        "kind": "discourse",
-        "home": "https://linux.do/top",
-        "accent": "#0a8ed6",
+    "nodeseek": {
+        "label": "NodeSeek",
+        "short": "NodeSeek",
+        "kind": "rss",
+        "home": "https://www.nodeseek.com/",
+        "accent": "#2b7fd4",
         "category": "hot",
         "story_limit": 20,
-        "feeds": ["https://linux.do/top/daily.rss"],
-        "headers": {
-            "User-Agent": USER_AGENT,
-            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-        },
+        "feeds": ["https://www.nodeseek.com/rss.xml"],
     },
     "hupu_nba": {
         "label": "虎扑-篮球",
@@ -281,7 +279,7 @@ SOURCES = {
 
 # Sources whose content is already Chinese — skip translation entirely.
 NON_TRANSLATABLE_SOURCES = {
-    "zhihu", "google_zh", "linux_do", "linux_do_top",
+    "zhihu", "google_zh", "v2ex", "nodeseek",
     "hupu_nba", "hupu_soccer", "hupu_lol",
 }
 
