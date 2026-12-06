@@ -264,6 +264,53 @@ def _match_google_images(items, home_url):
                 publisher_idx[publisher_name] = idx + 1
 
 
+def _bing_field(node, name):
+    """Read a child by local name, ignoring the Bing News namespace."""
+    for child in node:
+        if child.tag.rsplit("}", 1)[-1].lower() == name.lower():
+            return child.text or ""
+    return ""
+
+
+def parse_bing_news(source_key, meta, raw):
+    """Bing News RSS: direct article links (inside a Bing redirect) + per-article thumbnails."""
+    root = ET.fromstring(raw)
+    channel = root.find("channel")
+    if channel is None:
+        return [], ""
+    latest = _bing_field(channel, "lastBuildDate") or _bing_field(channel, "pubDate")
+    items = []
+    for node in channel.findall("item"):
+        title = _bing_field(node, "title").strip()
+        link = _html.unescape(_bing_field(node, "link")).strip()
+        source = _bing_field(node, "Source").strip()
+        if source and "washington post" not in source.lower():
+            continue
+
+        parsed = urllib.parse.urlparse(link)
+        query = urllib.parse.parse_qs(parsed.query)
+        url = (query.get("url") or [link])[0]
+        if not title or not url:
+            continue
+
+        image = _html.unescape(_bing_field(node, "Image")).strip()
+        if image.startswith("http://"):
+            image = "https://" + image[7:]
+        if image:
+            image += ("&" if "?" in image else "?") + "w=900&h=600&c=14"
+
+        items.append(make_item(
+            source_key, meta,
+            title=title,
+            url=url,
+            summary=clean_html(_bing_field(node, "description")),
+            image=image,
+            published_at=_bing_field(node, "pubDate"),
+            item_id=url,
+        ))
+    return items, latest
+
+
 def parse_google_rss(source_key, meta, raw):
     root = ET.fromstring(raw)
     channel = root.find("channel")
@@ -304,12 +351,6 @@ def parse_google_rss(source_key, meta, raw):
     home_url = meta.get("home", "")
     if home_url:
         _match_google_images(items, home_url)
-    # WaPo 图片在部分网络/地区直连会失败，走站内代理拉取。
-    if source_key == "washingtonpost":
-        for item in items:
-            img = item.get("image") or ""
-            if img.startswith("http"):
-                item["image"] = "/api/image?url=" + urllib.parse.quote(img, safe="")
     return items, latest
 
 

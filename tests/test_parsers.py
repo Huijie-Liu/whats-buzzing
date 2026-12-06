@@ -497,6 +497,37 @@ class ParseHupuTranslateTests(unittest.TestCase):
         self.assertEqual(items[0]["comments"], 557)
 
 
+class ParseBingNewsTests(unittest.TestCase):
+    def test_parses_wapo_items_and_filters_other_sources(self):
+        from src.parsers.feed_parsers import parse_bing_news
+        from src.config import SOURCES
+        raw = b"""<?xml version="1.0"?>
+<rss version="2.0" xmlns:News="https://www.bing.com/news/search?q=x">
+<channel><lastBuildDate>Sat, 05 Dec 2026 16:00:00 GMT</lastBuildDate>
+<item>
+  <title>WaPo story</title>
+  <link>http://www.bing.com/news/apiclick.aspx?url=https%3a%2f%2fwww.washingtonpost.com%2fworld%2fa%2f&amp;c=1</link>
+  <description>&lt;p&gt;A short summary&lt;/p&gt;</description>
+  <pubDate>Sat, 05 Dec 2026 13:30:00 GMT</pubDate>
+  <News:Source>The Washington Post</News:Source>
+  <News:Image>http://www.bing.com/th?id=abc&amp;pid=News</News:Image>
+</item>
+<item>
+  <title>Other story</title>
+  <link>http://www.bing.com/news/apiclick.aspx?url=https%3a%2f%2fexample.com%2fb</link>
+  <News:Source>CNN</News:Source>
+</item>
+</channel></rss>"""
+        items, latest = parse_bing_news("washingtonpost", SOURCES["washingtonpost"], raw)
+        self.assertEqual(len(items), 1)
+        item = items[0]
+        self.assertEqual(item["title"], "WaPo story")
+        self.assertEqual(item["url"], "https://www.washingtonpost.com/world/a/")
+        self.assertEqual(item["image"], "https://www.bing.com/th?id=abc&pid=News&w=900&h=600&c=14")
+        self.assertIn("A short summary", item["summary"])
+        self.assertTrue(latest)
+
+
 class WaPoImageTests(unittest.TestCase):
     def test_noise_image_filter(self):
         from src.parsers.feed_parsers import _is_noise_image
@@ -634,7 +665,7 @@ class TranslationSourceTests(unittest.TestCase):
 
     def test_summary_translatable_only_for_prose_sources(self):
         # Sources with meaningful prose summaries
-        for key in ("economist", "bloomberg", "guardian", "bbc", "verge"):
+        for key in ("economist", "bloomberg", "guardian", "bbc", "verge", "washingtonpost"):
             self.assertTrue(should_translate_summary(key), f"{key} summary should translate")
         # Sources with no/useless summaries
         for key in ("hn", "reuters", "google", "google_zh", "zhihu"):

@@ -245,29 +245,29 @@ SOURCES = {
         "category": "hot",
         "story_limit": 20,
     },
-    # Official RSS feeds are dead (feeds.washingtonpost.com 502s since the
-    # site's Arc XP migration); use Google News site-search feeds instead.
+    # 官方 RSS 已死；Google News 源没有配图，改用 Bing News RSS：
+    # 每条都带 Bing CDN 缩略图，链接里能还原出 WaPo 原文地址。
     "washingtonpost": {
         "label": "华盛顿邮报",
         "short": "WaPo",
-        "kind": "google_rss",
+        "kind": "bing_news",
         "home": "https://www.washingtonpost.com/",
         "accent": "#1a1a1a",
         "category": "general",
         "story_limit": 20,
         "feeds": [
-            "https://news.google.com/rss/search?q=site:washingtonpost.com/world+when:2d&hl=en-US&gl=US&ceid=US:en",
-            "https://news.google.com/rss/search?q=site:washingtonpost.com/national+when:2d&hl=en-US&gl=US&ceid=US:en",
-            "https://news.google.com/rss/search?q=site:washingtonpost.com/business+when:2d&hl=en-US&gl=US&ceid=US:en",
-            "https://news.google.com/rss/search?q=site:washingtonpost.com/politics+when:2d&hl=en-US&gl=US&ceid=US:en",
-            "https://news.google.com/rss/search?q=site:washingtonpost.com/technology+when:2d&hl=en-US&gl=US&ceid=US:en",
+            "https://www.bing.com/news/search?q=site%3Awashingtonpost.com%2Fworld&format=rss&count=20",
+            "https://www.bing.com/news/search?q=site%3Awashingtonpost.com%2Fnational&format=rss&count=20",
+            "https://www.bing.com/news/search?q=site%3Awashingtonpost.com%2Fbusiness&format=rss&count=20",
+            "https://www.bing.com/news/search?q=site%3Awashingtonpost.com%2Fpolitics&format=rss&count=20",
+            "https://www.bing.com/news/search?q=site%3Awashingtonpost.com%2Ftechnology&format=rss&count=20",
         ],
         "feed_sections": {
-            "https://news.google.com/rss/search?q=site:washingtonpost.com/world+when:2d&hl=en-US&gl=US&ceid=US:en": "国际",
-            "https://news.google.com/rss/search?q=site:washingtonpost.com/national+when:2d&hl=en-US&gl=US&ceid=US:en": "美国",
-            "https://news.google.com/rss/search?q=site:washingtonpost.com/business+when:2d&hl=en-US&gl=US&ceid=US:en": "商业",
-            "https://news.google.com/rss/search?q=site:washingtonpost.com/politics+when:2d&hl=en-US&gl=US&ceid=US:en": "政治",
-            "https://news.google.com/rss/search?q=site:washingtonpost.com/technology+when:2d&hl=en-US&gl=US&ceid=US:en": "科技",
+            "https://www.bing.com/news/search?q=site%3Awashingtonpost.com%2Fworld&format=rss&count=20": "国际",
+            "https://www.bing.com/news/search?q=site%3Awashingtonpost.com%2Fnational&format=rss&count=20": "美国",
+            "https://www.bing.com/news/search?q=site%3Awashingtonpost.com%2Fbusiness&format=rss&count=20": "商业",
+            "https://www.bing.com/news/search?q=site%3Awashingtonpost.com%2Fpolitics&format=rss&count=20": "政治",
+            "https://www.bing.com/news/search?q=site%3Awashingtonpost.com%2Ftechnology&format=rss&count=20": "科技",
         },
     },
     # linux.do 官方 RSS 被 Cloudflare 拦截，改用社区维护的 RSS 镜像。
@@ -339,5 +339,5 @@ NON_TRANSLATABLE_SOURCES = {
 # HN (author name), Reuters (no summary), Google (publisher name) are excluded.
 SUMMARY_TRANSLATABLE_SOURCES = {
     "economist", "bloomberg", "guardian", "bbc", "verge",
-    "atlantic", "newyorker", "mit_tech",
+    "atlantic", "newyorker", "mit_tech", "washingtonpost",
 }

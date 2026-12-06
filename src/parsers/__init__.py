@@ -291,7 +291,7 @@ def _feed_collection(parser):
 
 def _build_registry():
     from src.parsers.feed_parsers import (
-        parse_rss, parse_atom, parse_google_rss,
+        parse_rss, parse_atom, parse_google_rss, parse_bing_news,
         parse_discourse, parse_reuters_sitemap,
     )
     from src.parsers.custom import fetch_hn, fetch_zhihu, fetch_hupu_sub
@@ -300,6 +300,7 @@ def _build_registry():
         "rss": _feed_collection(parse_rss),
         "atom": _feed_collection(parse_atom),
         "google_rss": _feed_collection(parse_google_rss),
+        "bing_news": _feed_collection(parse_bing_news),
         "discourse": _feed_collection(parse_discourse),
         "reuters_sitemap": _feed_collection(parse_reuters_sitemap),
         "zhihu": fetch_zhihu,
