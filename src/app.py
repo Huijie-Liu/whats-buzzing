@@ -9,7 +9,7 @@ from pathlib import Path
 from queue import Queue
 
 from flask import (
-    Flask, Response, abort, request,
+    Flask, Response, abort, redirect, request,
     send_from_directory, stream_with_context,
 )
 
@@ -17,7 +17,7 @@ from src.cache import RateLimiter
 from src.config import PUBLIC_DIR, HOST, PORT, SOURCES
 from src.parsers import iso_now, fetch_source
 from src.security import client_ip_from_headers, debug_enabled
-from src.fetch import preview_payload, preview_image_payload
+from src.fetch import preview_payload, preview_image_payload, proxy_wapo_image
 from src.ai import (
     CLAUDE_DEEPSEEK, DEEPSEEK_KEY, DEEPSEEK_BASE_URL, AI_MODEL, SUMMARY_MODEL, _deepseek_client,
     ai_translation_available,
@@ -206,6 +206,27 @@ def create_flask_app():
             return json_response({"error": "请求过于频繁，请稍后再试"}, status=429)
         payload, status = preview_image_payload(request.args.get("url", ""))
         return json_response(payload, status=status)
+
+    @flask_app.get("/api/image")
+    def flask_image():
+        try:
+            data, content_type = proxy_wapo_image(request.args.get("url", ""))
+        except ValueError as exc:
+            return json_response({"error": str(exc)}, status=400)
+        except Exception:
+            # Last resort: let a public image proxy fetch it from a different IP.
+            target = "https://images.weserv.nl/?url=" + urllib.parse.quote(
+                request.args.get("url", ""), safe=""
+            )
+            return redirect(target, code=302)
+        return Response(
+            data,
+            content_type=content_type,
+            headers={
+                "Cache-Control": "public, max-age=86400, s-maxage=86400",
+                "Access-Control-Allow-Origin": "*",
+            },
+        )
 
     @flask_app.post("/api/summary")
     def flask_summary():

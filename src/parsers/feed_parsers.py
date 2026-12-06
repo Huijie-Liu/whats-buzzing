@@ -4,6 +4,7 @@ import html as _html
 import re
 import time
 import urllib.error
+import urllib.parse
 import xml.etree.ElementTree as ET
 
 from src.config import (
@@ -185,6 +186,16 @@ def _guess_publisher_from_url(url):
     return ""
 
 
+_IMAGE_NOISE_RE = re.compile(
+    r"(touch-icon|favicon|apple-touch|sprite|placeholder|avatar|/icon|icon[-_.]|logo|badge|1x1|pixel\.)",
+    re.IGNORECASE,
+)
+
+
+def _is_noise_image(url):
+    return bool(_IMAGE_NOISE_RE.search(url or ""))
+
+
 def _fetch_google_homepage_images(home_url):
     """Scrape a Google News homepage and return a list of (image_url, publisher) pairs
     in page order.  Publisher names are normalised for matching against RSS <source>."""
@@ -216,6 +227,8 @@ def _fetch_google_homepage_images(home_url):
     for img in imgs:
         img = _html.unescape(img)
         if "google" in img.lower() or "gstatic" in img.lower():
+            continue
+        if _is_noise_image(img):
             continue
         if img in seen:
             continue
@@ -291,6 +304,12 @@ def parse_google_rss(source_key, meta, raw):
     home_url = meta.get("home", "")
     if home_url:
         _match_google_images(items, home_url)
+    # WaPo 图片在部分网络/地区直连会失败，走站内代理拉取。
+    if source_key == "washingtonpost":
+        for item in items:
+            img = item.get("image") or ""
+            if img.startswith("http"):
+                item["image"] = "/api/image?url=" + urllib.parse.quote(img, safe="")
     return items, latest
 
 

@@ -19,6 +19,16 @@ PREVIEW_MAX_BYTES = 1_000_000
 PREVIEW_CACHE = TTLLRU(PREVIEW_CACHE_TTL, 500)
 IMAGE_CACHE = TTLLRU(IMAGE_CACHE_TTL, 500)
 
+# WaPo image proxy: only its own CDN hosts, capped size, cached in memory.
+IMAGE_PROXY_TTL = 3600
+IMAGE_PROXY_CACHE = TTLLRU(IMAGE_PROXY_TTL, 128)
+IMAGE_PROXY_MAX_BYTES = 3_000_000
+WAPO_IMAGE_HOSTS = (
+    "washingtonpost.com",
+    "washpost.com",
+    "arc-anglerfish-washpost-prod-washpost.s3.amazonaws.com",
+)
+
 # ── Regexes for snippet / OG extraction ────────────────────────────────
 
 META_DESC_RE = re.compile(
@@ -235,3 +245,51 @@ def preview_image_payload(url):
         image = ""
     IMAGE_CACHE.set(url, image, now)
     return {"image": image}, 200
+
+
+def is_wapo_image_url(url):
+    try:
+        host = (urllib.parse.urlparse(url).hostname or "").lower()
+    except ValueError:
+        return False
+    return any(host == h or host.endswith("." + h) for h in WAPO_IMAGE_HOSTS)
+
+
+def _sniff_image_type(raw):
+    if raw[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if raw[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    if raw[4:12] in (b"ftypavif", b"ftypavis"):
+        return "image/avif"
+    if raw[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    return ""
+
+
+def proxy_wapo_image(url):
+    """Fetch a WaPo image server-side. Returns ``(bytes, content_type)``."""
+    if not url or not is_wapo_image_url(url):
+        raise ValueError("unsupported image host")
+    if not is_safe_url(url):
+        raise ValueError("unsafe url")
+
+    now = time.time()
+    cached = IMAGE_PROXY_CACHE.get(url, now)
+    if cached is not None:
+        return cached
+
+    raw = fetch_url(
+        url,
+        "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        {"Referer": "https://www.washingtonpost.com/"},
+    )
+    if len(raw) > IMAGE_PROXY_MAX_BYTES:
+        raise ValueError("image too large")
+    content_type = _sniff_image_type(raw)
+    if not content_type:
+        raise ValueError("not an image")
+    IMAGE_PROXY_CACHE.set(url, (raw, content_type), now)
+    return raw, content_type

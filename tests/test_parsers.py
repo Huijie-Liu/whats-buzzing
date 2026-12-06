@@ -497,6 +497,40 @@ class ParseHupuTranslateTests(unittest.TestCase):
         self.assertEqual(items[0]["comments"], 557)
 
 
+class WaPoImageTests(unittest.TestCase):
+    def test_noise_image_filter(self):
+        from src.parsers.feed_parsers import _is_noise_image
+        for url in (
+            "https://www.washingtonpost.com/touch-icon-iphone.png",
+            "https://example.com/favicon.ico",
+            "https://example.com/assets/logo.png",
+            "https://example.com/1x1.gif",
+        ):
+            self.assertTrue(_is_noise_image(url), url)
+        self.assertFalse(_is_noise_image(
+            "https://www.washingtonpost.com/wp-apps/imrs.php?src=https://arc-anglerfish.jpg"
+        ))
+
+    def test_wapo_image_host_allowlist(self):
+        from src.fetch import is_wapo_image_url
+        self.assertTrue(is_wapo_image_url(
+            "https://www.washingtonpost.com/wp-apps/imrs.php?src=https://x.jpeg"
+        ))
+        self.assertTrue(is_wapo_image_url(
+            "https://arc-anglerfish-washpost-prod-washpost.s3.amazonaws.com/public/a.jpg"
+        ))
+        self.assertFalse(is_wapo_image_url("https://example.com/a.jpg"))
+        self.assertFalse(is_wapo_image_url("https://evil-washingtonpost.com/a.jpg"))
+
+    def test_sniff_image_type(self):
+        from src.fetch import _sniff_image_type
+        self.assertEqual(_sniff_image_type(b"\xff\xd8\xff\xe0rest"), "image/jpeg")
+        self.assertEqual(_sniff_image_type(b"\x89PNG\r\n\x1a\nrest"), "image/png")
+        self.assertEqual(_sniff_image_type(b"RIFF0000WEBPrest"), "image/webp")
+        self.assertEqual(_sniff_image_type(b"\x00\x00\x00\x1cftypavifrest"), "image/avif")
+        self.assertEqual(_sniff_image_type(b"not an image"), "")
+
+
 class ModelSelectionTests(unittest.TestCase):
     def test_never_uses_pro(self):
         from src.ai import _usable_model
