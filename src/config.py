@@ -67,25 +67,30 @@ SOURCES = {
     },
     # Reuters 官方 sitemap 现在对服务器 IP 一律 401（Cloudflare），
     # 改用 Google News 的站内搜索 feed，和 WaPo 同一套方案。
+    # 路透社同样改走 Bing News：每条自带缩略图，链接可还原 reuters.com。
     "reuters": {
         "label": "路透社",
         "short": "Reuters",
-        "kind": "google_rss",
+        "kind": "bing_news",
+        "bing_source": "reuters",
+        "bing_image_fallback": True,
         "home": "https://www.reuters.com/",
         "accent": "#ff8000",
         "category": "general",
         "story_limit": 20,
         "feeds": [
-            "https://news.google.com/rss/search?q=site:reuters.com+when:2d&hl=en-US&gl=US&ceid=US:en",
-            "https://news.google.com/rss/search?q=site:reuters.com/world+when:2d&hl=en-US&gl=US&ceid=US:en",
-            "https://news.google.com/rss/search?q=site:reuters.com/business+when:2d&hl=en-US&gl=US&ceid=US:en",
-            "https://news.google.com/rss/search?q=site:reuters.com/technology+when:2d&hl=en-US&gl=US&ceid=US:en",
+            "https://www.bing.com/news/search?q=site%3Areuters.com%2Fworld&format=rss&count=20",
+            "https://www.bing.com/news/search?q=site%3Areuters.com%2Fbusiness&format=rss&count=20",
+            "https://www.bing.com/news/search?q=site%3Areuters.com%2Ftechnology&format=rss&count=20",
+            "https://www.bing.com/news/search?q=site%3Areuters.com%2Flegal&format=rss&count=20",
+            "https://www.bing.com/news/search?q=site%3Areuters.com%2Fmarkets&format=rss&count=20",
         ],
         "feed_sections": {
-            "https://news.google.com/rss/search?q=site:reuters.com+when:2d&hl=en-US&gl=US&ceid=US:en": "头条",
-            "https://news.google.com/rss/search?q=site:reuters.com/world+when:2d&hl=en-US&gl=US&ceid=US:en": "国际",
-            "https://news.google.com/rss/search?q=site:reuters.com/business+when:2d&hl=en-US&gl=US&ceid=US:en": "商业",
-            "https://news.google.com/rss/search?q=site:reuters.com/technology+when:2d&hl=en-US&gl=US&ceid=US:en": "科技",
+            "https://www.bing.com/news/search?q=site%3Areuters.com%2Fworld&format=rss&count=20": "国际",
+            "https://www.bing.com/news/search?q=site%3Areuters.com%2Fbusiness&format=rss&count=20": "商业",
+            "https://www.bing.com/news/search?q=site%3Areuters.com%2Ftechnology&format=rss&count=20": "科技",
+            "https://www.bing.com/news/search?q=site%3Areuters.com%2Flegal&format=rss&count=20": "法律",
+            "https://www.bing.com/news/search?q=site%3Areuters.com%2Fmarkets&format=rss&count=20": "市场",
         },
     },
     "bloomberg": {
@@ -251,6 +256,8 @@ SOURCES = {
         "label": "华盛顿邮报",
         "short": "WaPo",
         "kind": "bing_news",
+        "bing_source": "washington post",
+        "bing_image_fallback": True,
         "home": "https://www.washingtonpost.com/",
         "accent": "#1a1a1a",
         "category": "general",
@@ -339,5 +346,5 @@ NON_TRANSLATABLE_SOURCES = {
 # HN (author name), Reuters (no summary), Google (publisher name) are excluded.
 SUMMARY_TRANSLATABLE_SOURCES = {
     "economist", "bloomberg", "guardian", "bbc", "verge",
-    "atlantic", "newyorker", "mit_tech", "washingtonpost",
+    "atlantic", "newyorker", "mit_tech", "washingtonpost", "reuters",
 }

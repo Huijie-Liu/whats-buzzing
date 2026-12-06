@@ -665,10 +665,10 @@ class TranslationSourceTests(unittest.TestCase):
 
     def test_summary_translatable_only_for_prose_sources(self):
         # Sources with meaningful prose summaries
-        for key in ("economist", "bloomberg", "guardian", "bbc", "verge", "washingtonpost"):
+        for key in ("economist", "bloomberg", "guardian", "bbc", "verge", "washingtonpost", "reuters"):
             self.assertTrue(should_translate_summary(key), f"{key} summary should translate")
         # Sources with no/useless summaries
-        for key in ("hn", "reuters", "google", "google_zh", "zhihu"):
+        for key in ("hn", "google", "google_zh", "zhihu"):
             self.assertFalse(should_translate_summary(key), f"{key} summary should NOT translate")
 
 

@@ -2,7 +2,7 @@
 // Cache-first strategy for static assets; network-only for API calls.
 
 // 每次发布前端资源时递增，旧缓存会在 activate 阶段被删除。
-const CACHE_NAME = "buzzing-v6-20261206";
+const CACHE_NAME = "buzzing-v7-20261206";
 const STATIC_ASSETS = [
   "/",
   "/index.html",

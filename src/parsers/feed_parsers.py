@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 from src.config import (
     SOURCES, NS, USER_AGENT, _CURL_CFFI_AVAILABLE,
 )
-from src.fetch import _curl_fetch
+from src.fetch import _curl_fetch, fetch_url
 from src.parsers import (
     child_text, clean_html, make_item, normalize_date,
 )
@@ -272,6 +272,63 @@ def _bing_field(node, name):
     return ""
 
 
+_BING_HEADLINE_CACHE = {}
+_BING_HEADLINE_TTL = 3600
+
+
+def _bing_headline_image(title):
+    """Fallback: search the headline on Bing News and use the first thumbnail found."""
+    key = re.sub(r"\s+", " ", (title or "").strip().lower())
+    if not key:
+        return ""
+    now = time.time()
+    cached = _BING_HEADLINE_CACHE.get(key)
+    if cached and now - cached[0] < _BING_HEADLINE_TTL:
+        return cached[1]
+
+    image = ""
+    fetched = False
+    try:
+        url = (
+            "https://www.bing.com/news/search?q="
+            + urllib.parse.quote(title)
+            + "&format=rss&count=10"
+        )
+        raw = fetch_url(url, "application/rss+xml, application/xml, text/xml;q=0.9")
+        fetched = True
+        items, _ = parse_bing_news(
+            "_headline", {"label": "", "short": "", "accent": "#000"}, raw
+        )
+        for item in items:
+            if item.get("image"):
+                image = item["image"]
+                break
+    except Exception:
+        # Rate limited / network error: don't cache a negative result.
+        return ""
+
+    if fetched:
+        _BING_HEADLINE_CACHE[key] = (now, image)
+        if len(_BING_HEADLINE_CACHE) > 400:
+            oldest = min(_BING_HEADLINE_CACHE, key=lambda k: _BING_HEADLINE_CACHE[k][0])
+            _BING_HEADLINE_CACHE.pop(oldest, None)
+    return image
+
+
+def enrich_bing_images(items, limit=10):
+    """Fill missing thumbnails via Bing News headline search.
+
+    Sequential with a small pause: parallel bursts get rate-limited by Bing.
+    """
+    missing = [it for it in items if not it.get("image") and it.get("title")][:limit]
+    for item in missing:
+        image = _bing_headline_image(item["title"])
+        if image:
+            item["image"] = image
+        time.sleep(0.35)
+    return items
+
+
 def parse_bing_news(source_key, meta, raw):
     """Bing News RSS: direct article links (inside a Bing redirect) + per-article thumbnails."""
     root = ET.fromstring(raw)
@@ -284,7 +341,8 @@ def parse_bing_news(source_key, meta, raw):
         title = _bing_field(node, "title").strip()
         link = _html.unescape(_bing_field(node, "link")).strip()
         source = _bing_field(node, "Source").strip()
-        if source and "washington post" not in source.lower():
+        wanted = (meta.get("bing_source") or "").strip().lower()
+        if wanted and wanted not in source.lower():
             continue
 
         parsed = urllib.parse.urlparse(link)

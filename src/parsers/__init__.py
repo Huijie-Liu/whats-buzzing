@@ -275,6 +275,9 @@ def fetch_feed_collection(source_key, parser):
                 feed_item = feed_items[position]
                 feed_item["rank"] = len(items) + 1
                 items.append(feed_item)
+    if meta.get("bing_image_fallback"):
+        from src.parsers.feed_parsers import enrich_bing_images
+        items = enrich_bing_images(items)
     latest = max((normalize_date(value) for value in latest_values), default="")
     return source_payload(source_key, items, latest)
 

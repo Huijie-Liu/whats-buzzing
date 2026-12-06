@@ -835,7 +835,8 @@ body.theme-dark .column[data-source="washingtonpost"] .column-head::after {
 
   img {
     width: 100%;
-    height: var(--img-height);
+    height: auto;
+    aspect-ratio: 16 / 9;
     object-fit: cover;
     display: block;
   }
