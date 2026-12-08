@@ -407,7 +407,7 @@ def parse_google_rss(source_key, meta, raw):
             )
         )
     home_url = meta.get("home", "")
-    if home_url:
+    if home_url and not meta.get("skip_google_images"):
         _match_google_images(items, home_url)
     return items, latest
 

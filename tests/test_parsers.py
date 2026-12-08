@@ -173,6 +173,19 @@ class ParseReutersSitemapTests(unittest.TestCase):
         self.assertTrue(latest)
 
 
+class ReutersSourceConfigTests(unittest.TestCase):
+    def test_reuters_uses_google_news_rss(self):
+        """Reuters' Bing News RSS stopped updating on 2026-12-05; keep the fresh fallback."""
+        from src.config import SOURCES
+        meta = SOURCES["reuters"]
+        self.assertEqual(meta["kind"], "google_rss")
+        self.assertTrue(meta.get("skip_google_images"))
+        self.assertTrue(meta["feeds"])
+        for url in meta["feeds"]:
+            self.assertIn("news.google.com/rss/search", url)
+            self.assertIn("site%3Areuters.com", url)
+
+
 class ParseDiscourseTests(unittest.TestCase):
     def test_parses_discourse_rss_with_image_and_strips_noise(self):
         meta = {

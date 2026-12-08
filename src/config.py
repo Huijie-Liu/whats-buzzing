@@ -65,32 +65,32 @@ SOURCES = {
         "story_limit": 20,
         "feeds": ["https://www.economist.com/latest/rss.xml"],
     },
-    # Reuters 官方 sitemap 现在对服务器 IP 一律 401（Cloudflare），
-    # 改用 Google News 的站内搜索 feed，和 WaPo 同一套方案。
-    # 路透社同样改走 Bing News：每条自带缩略图，链接可还原 reuters.com。
+    # Reuters 官方 sitemap/文章页对服务器 IP 一律 401（Cloudflare）。
+    # Reuters 的 Bing News RSS 从 2026-12-05 起停止更新（查询结果一直停在 12/5），
+    # 因此改回 Google News 的站内搜索 RSS；它的 site: 查询仍只返回 Reuters 稿件。
+    # 注意：Google News 的链接是跳转链接，且 RSS 不带缩略图；先保证更新。
     "reuters": {
         "label": "路透社",
         "short": "Reuters",
-        "kind": "bing_news",
-        "bing_source": "reuters",
-        "bing_image_fallback": True,
+        "kind": "google_rss",
         "home": "https://www.reuters.com/",
         "accent": "#ff8000",
         "category": "general",
         "story_limit": 20,
+        "skip_google_images": True,
         "feeds": [
-            "https://www.bing.com/news/search?q=site%3Areuters.com%2Fworld&format=rss&count=20",
-            "https://www.bing.com/news/search?q=site%3Areuters.com%2Fbusiness&format=rss&count=20",
-            "https://www.bing.com/news/search?q=site%3Areuters.com%2Ftechnology&format=rss&count=20",
-            "https://www.bing.com/news/search?q=site%3Areuters.com%2Flegal&format=rss&count=20",
-            "https://www.bing.com/news/search?q=site%3Areuters.com%2Fmarkets&format=rss&count=20",
+            "https://news.google.com/rss/search?q=site%3Areuters.com%2Fworld&hl=en-US&gl=US&ceid=US%3Aen",
+            "https://news.google.com/rss/search?q=site%3Areuters.com%2Fbusiness&hl=en-US&gl=US&ceid=US%3Aen",
+            "https://news.google.com/rss/search?q=site%3Areuters.com%2Ftechnology&hl=en-US&gl=US&ceid=US%3Aen",
+            "https://news.google.com/rss/search?q=site%3Areuters.com%2Flegal&hl=en-US&gl=US&ceid=US%3Aen",
+            "https://news.google.com/rss/search?q=site%3Areuters.com%2Fmarkets&hl=en-US&gl=US&ceid=US%3Aen",
         ],
         "feed_sections": {
-            "https://www.bing.com/news/search?q=site%3Areuters.com%2Fworld&format=rss&count=20": "国际",
-            "https://www.bing.com/news/search?q=site%3Areuters.com%2Fbusiness&format=rss&count=20": "商业",
-            "https://www.bing.com/news/search?q=site%3Areuters.com%2Ftechnology&format=rss&count=20": "科技",
-            "https://www.bing.com/news/search?q=site%3Areuters.com%2Flegal&format=rss&count=20": "法律",
-            "https://www.bing.com/news/search?q=site%3Areuters.com%2Fmarkets&format=rss&count=20": "市场",
+            "https://news.google.com/rss/search?q=site%3Areuters.com%2Fworld&hl=en-US&gl=US&ceid=US%3Aen": "国际",
+            "https://news.google.com/rss/search?q=site%3Areuters.com%2Fbusiness&hl=en-US&gl=US&ceid=US%3Aen": "商业",
+            "https://news.google.com/rss/search?q=site%3Areuters.com%2Ftechnology&hl=en-US&gl=US&ceid=US%3Aen": "科技",
+            "https://news.google.com/rss/search?q=site%3Areuters.com%2Flegal&hl=en-US&gl=US&ceid=US%3Aen": "法律",
+            "https://news.google.com/rss/search?q=site%3Areuters.com%2Fmarkets&hl=en-US&gl=US&ceid=US%3Aen": "市场",
         },
     },
     "bloomberg": {
