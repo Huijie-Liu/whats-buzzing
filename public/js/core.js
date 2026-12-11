@@ -42,6 +42,7 @@ export const SOURCES = [
 export const MAX_ITEMS_PER_TAB     = 50;
 export const READ_STORAGE_KEY      = "readArticleIds";
 export const THEME_STORAGE_KEY     = "themeMode";
+export const READING_SIZE_KEY      = "readingSize";
 export const MAX_READ_IDS          = 2000;
 
 // ---- State ---------------------------------------------------------------
@@ -70,6 +71,7 @@ export const state = {
   pendingSources: new Set(),
   withImages: true,
   theme: localStorage.getItem(THEME_STORAGE_KEY) || "light",
+  readingSize: localStorage.getItem(READING_SIZE_KEY) || "standard",
   loading: false,
   feedError: "",
   readIds: loadReadIds(),

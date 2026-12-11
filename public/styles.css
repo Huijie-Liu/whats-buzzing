@@ -1959,10 +1959,205 @@ body.theme-dark .column[data-source="washingtonpost"] .column-head::after {
   }
 }
 
+/* =========================================================================
+   15. READING EXPERIENCE PASS
+   Typography, focus, motion, reading size, and small comfort upgrades.
+   ========================================================================= */
+
+/* ---- Base reading defaults ---- */
+:root {
+  color-scheme: light;
+  --reading-scale: 1;
+  --focus-ring: color-mix(in srgb, var(--ink) 55%, transparent);
+}
+
+body.theme-dark { color-scheme: dark; }
+
+body {
+  font-kerning: normal;
+  font-optical-sizing: auto;
+  -webkit-text-size-adjust: 100%;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+  color: var(--ink);
+}
+
+/* Keyboard focus is always visible, including inside cards. */
+:where(a, button, input, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.story:focus-within {
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-md);
+}
+
+.search-bar:focus-within {
+  border-bottom-color: var(--line-strong);
+}
+
+/* ---- Reading scale (Aa) ---- */
+body.reading-large  { --reading-scale: 1.08; }
+body.reading-xlarge { --reading-scale: 1.16; }
+
+.story .title {
+  font-size: calc(var(--text-lg) * var(--reading-scale));
+  line-height: 1.36;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+
+.story .summary {
+  font-size: calc(var(--text-sm) * var(--reading-scale));
+  line-height: calc(1.5 + (var(--reading-scale) - 1) * 0.5);
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+}
+
+.reader-button {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 780;
+  letter-spacing: -0.02em;
+}
+
+.reader-button[aria-pressed="true"] {
+  color: var(--ink);
+  border-color: var(--line-strong);
+  background: var(--soft);
+}
+
+/* ---- Card motion: a small lift, never a jump ---- */
+.story {
+  transition:
+    transform 0.18s cubic-bezier(0.2, 0.7, 0.3, 1),
+    border-color var(--ease-slow),
+    background-color var(--ease-slow),
+    box-shadow var(--ease-slow);
+}
+
+.media img {
+  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+@media (hover: hover) {
+  .story:not(.read):not(.selected):hover { transform: translateY(-2px); }
+  .story:not(.read):hover .media img { transform: scale(1.035); }
+}
+
+.story:active { transform: translateY(0) scale(0.997); }
+
+/* ---- Skeleton: a quiet shimmer instead of a hard pulse ---- */
+.skeleton-line {
+  background: linear-gradient(
+    90deg,
+    var(--soft) 20%,
+    color-mix(in srgb, var(--soft) 55%, var(--panel)) 50%,
+    var(--soft) 80%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.5s linear infinite;
+}
+
+@keyframes skeleton-shimmer {
+  from { background-position: 200% 0; }
+  to   { background-position: -200% 0; }
+}
+
+/* ---- Theme switch: one short crossfade, no flash ---- */
+body.theme-transition,
+body.theme-transition *,
+body.theme-transition *::before,
+body.theme-transition *::after {
+  transition:
+    background-color 0.24s ease,
+    color 0.24s ease,
+    border-color 0.24s ease,
+    box-shadow 0.24s ease !important;
+}
+
+/* ---- Scroll comfort ---- */
+.column-list {
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.feed {
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: var(--space-sm);
+}
+
+.scroll-top {
+  bottom: calc(var(--space-lg) + env(safe-area-inset-bottom, 0px));
+  right: calc(var(--space-lg) + env(safe-area-inset-right, 0px));
+}
+
+button, .category-tab, .icon-button, .title, .media {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---- Skip link ---- */
+.skip-link {
+  position: fixed;
+  top: -64px;
+  left: 12px;
+  z-index: 300;
+  padding: 9px 14px;
+  border-radius: var(--radius-md);
+  background: var(--ink);
+  color: var(--panel);
+  font-size: var(--text-sm);
+  font-weight: 650;
+  transition: top 0.16s ease;
+}
+
+.skip-link:focus-visible { top: 12px; }
+
+/* ---- Respect user comfort settings ---- */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
+
+  .story:not(.read):not(.selected):hover,
+  .story:active { transform: none; }
+  .story:not(.read):hover .media img { transform: none; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .topbar,
+  .kbd-help {
+    background: var(--bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --muted: #4d545c;
+    --line: #b7c0c6;
+    --line-strong: #8e989f;
+  }
+  body.theme-dark {
+    --muted: #c6d0d9;
+    --line: #46525e;
+    --line-strong: #6b7885;
+  }
+}
+
+
+.search-input::-webkit-search-cancel-button,
+.search-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
 }

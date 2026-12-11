@@ -6,10 +6,10 @@ import { $, $$, toText, formatRelativeTime, isLiveTitle, escapeHtml, httpUrl } f
 import {
   state, SOURCES, SOURCE_GROUPS,
   activeGroupSources, sourceCount, setActiveGroup,
-  findItemById, markRead,
+  findItemById, markRead, sourceMeta,
   groupColumns,
   shouldTranslateSource,
-  groupScrollState,
+  groupScrollState, READING_SIZE_KEY,
 } from './core.js';
 
 import {
@@ -31,6 +31,7 @@ function cacheElements() {
     categoryTabs:  $("#categoryTabs"),
     feed:           $("#feed"),
     theme:          $("#themeButton"),
+    readerButton:   $("#readerButton"),
     template:       $("#articleTemplate"),
     summaryButton:  $("#summaryButton"),
     lastUpdated:    $("#lastUpdated"),
@@ -76,12 +77,18 @@ function copyIcon(size = 16) {
 // =========================================================================
 
 export function setTheme(theme) {
-  state.theme = theme === "dark" ? "dark" : "light";
+  const next = theme === "dark" ? "dark" : "light";
+  const changed = state.theme !== next;
+  state.theme = next;
   localStorage.setItem("themeMode", state.theme);
   document.body.classList.toggle("theme-dark", state.theme === "dark");
   $('meta[name="theme-color"]').content = state.theme === "dark" ? "#13161a" : "#fcfbf8";
   syncThemeButton(els.theme);
   syncThemeButton(summaryState.modal?.querySelector(".summary-theme"));
+  if (changed && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    document.body.classList.add("theme-transition");
+    setTimeout(() => document.body.classList.remove("theme-transition"), 260);
+  }
 }
 
 /** Update a theme toggle button's icon/label to reflect the current theme. */
@@ -93,6 +100,32 @@ function syncThemeButton(btn) {
   btn.setAttribute("aria-label", label);
   btn.title = label;
   btn.innerHTML = isDark ? sunIcon() : moonIcon();
+  btn.setAttribute("aria-pressed", String(isDark));
+}
+
+// ---- Reading size (Aa) --------------------------------------------------
+const READING_SIZES = ["standard", "large", "xlarge"];
+const READING_LABELS = { standard: "标准", large: "大", xlarge: "特大" };
+
+function applyReadingSize() {
+  const size = READING_SIZES.includes(state.readingSize) ? state.readingSize : "standard";
+  state.readingSize = size;
+  document.body.classList.toggle("reading-large", size === "large");
+  document.body.classList.toggle("reading-xlarge", size === "xlarge");
+  const btn = els.readerButton;
+  if (btn) {
+    const label = `调整正文字号（当前：${READING_LABELS[size]}）`;
+    btn.setAttribute("aria-label", label);
+    btn.title = `${label} · 快捷键 A`;
+    btn.setAttribute("aria-pressed", String(size !== "standard"));
+  }
+}
+
+function cycleReadingSize() {
+  const idx = READING_SIZES.indexOf(state.readingSize);
+  state.readingSize = READING_SIZES[(idx + 1) % READING_SIZES.length];
+  localStorage.setItem(READING_SIZE_KEY, state.readingSize);
+  applyReadingSize();
 }
 
 // =========================================================================
@@ -137,7 +170,10 @@ function renderArticle(item) {
   if (sourceKey) node.classList.add(`story-${sourceKey}`);
   node.classList.toggle("has-image",  hasImage);
   node.classList.toggle("read",       state.readIds.has(item.id));
-  node.style.setProperty("--source-color", item.accent || "#191b1f");
+  node.style.setProperty(
+    "--source-color",
+    item.accent || sourceMeta(item.source)?.accent || "#191b1f"
+  );
 
   // --- Media (image) ---
   const media = node.querySelector(".media");
@@ -148,6 +184,8 @@ function renderArticle(item) {
     media.setAttribute("aria-label", item.title || "打开文章");
     media.addEventListener("click", () => tryMarkRead(item, node));
     img.src = imageUrl;
+    img.alt = toText(item.title || "");
+    img.decoding = "async";
     img.onerror = () => {
       media.remove();
       node.classList.remove("has-image");
@@ -512,6 +550,8 @@ function applyLazyImage(node, imageUrl) {
     img.alt = "";
     media.appendChild(img);
   }
+  const item = findItemById(node.dataset.itemId);
+  img.alt = item ? toText(item.title || "") : "";
   img.src = imageUrl;
   img.onerror = () => {
     media.remove();
@@ -760,6 +800,7 @@ function addExpandButtons() {
         const expanded = story.classList.toggle("expanded");
         btn.setAttribute("aria-expanded", expanded);
         btn.textContent = expanded ? "收起" : "展开";
+        btn.setAttribute("aria-expanded", String(expanded));
       });
 
       // Zhihu: expand in card-stats row
@@ -1310,6 +1351,7 @@ function openSearch() {
   searchReturnFocus = document.activeElement;
   state.searchQuery = "";
   els.searchBar.hidden = false;
+  els.searchButton?.setAttribute("aria-expanded", "true");
   els.searchInput.value = "";
   els.searchCount.hidden = true;
   els.searchInput.focus();
@@ -1319,6 +1361,7 @@ function openSearch() {
 function closeSearch() {
   state.searchQuery = "";
   els.searchBar.hidden = true;
+  els.searchButton?.setAttribute("aria-expanded", "false");
   els.searchInput.value = "";
   els.searchCount.hidden = true;
   applySearchFilter();
@@ -1366,7 +1409,7 @@ function toggleHelp() {
     ["Enter", "打开选中文章"], ["1 - 5", "热点 / 综合 / 财经 / 科技 / 体育"],
     ["[ / ]", "上一组 / 下一组"], ["d / u", "本列向下 / 向上半页"],
     ["g g / G", "本列顶部 / 底部"], ["/", "搜索文章"],
-    ["t", "明暗主题"], ["r", "刷新"], ["s", "AI 总结"],
+    ["t", "明暗主题"], ["a", "调整正文字号"], ["r", "刷新"], ["s", "AI 总结"],
     ["Esc", "取消选中 / 关闭"], ["?", "显示 / 隐藏帮助"],
   ];
   const overlay = document.createElement("div");
@@ -1462,6 +1505,7 @@ function handleVimKey(e) {
     case "r": e.preventDefault(); if (!e.repeat) loadFeed(); break;
     case "s": e.preventDefault(); onSummaryClick(); break;
     case "t": e.preventDefault(); setTheme(state.theme === "dark" ? "light" : "dark"); break;
+    case "a": e.preventDefault(); cycleReadingSize(); break;
     case "1": e.preventDefault(); if (state.activeGroup !== "hot") switchGroupWithState("hot"); break;
     case "2": e.preventDefault(); if (state.activeGroup !== "general") switchGroupWithState("general"); break;
     case "3": e.preventDefault(); if (state.activeGroup !== "business") switchGroupWithState("business"); break;
@@ -1525,6 +1569,8 @@ function bindEvents() {
   els.theme.addEventListener("click", () =>
     setTheme(state.theme === "dark" ? "light" : "dark"));
 
+  // Reading size
+  els.readerButton?.addEventListener("click", cycleReadingSize);
   // AI Summary button
   els.summaryButton.addEventListener("click", onSummaryClick);
   els.retryFeed.addEventListener("click", () => loadFeed());
@@ -1580,6 +1626,7 @@ export function init() {
   bindEvents();
   initScrollTop();
   setTheme(state.theme);
+  applyReadingSize();
   startLastUpdatedTimer();
   loadFeed();
 }

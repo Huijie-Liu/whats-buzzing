@@ -35,6 +35,8 @@
     </script>
   </head>
   <body>
+    <a class="skip-link" href="#feed">跳到新闻流</a>
+
     <!-- ============================================================
     TOPBAR — brand, category tabs, actions
     ============================================================ -->
@@ -63,6 +65,7 @@
             aria-label="AI 总结"
             title="AI 总结今日要闻"
             aria-haspopup="dialog"
+            aria-keyshortcuts="S"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
               <polygon points="12,2 15.09,8.26 22,9.27 17,14.14 18.18,21.02 12,17.77 5.82,21.02 7,14.14 2,9.27 8.91,8.26"/>
@@ -70,11 +73,20 @@
             <span class="summary-button-label">AI 简报</span>
           </button>
           <button
+            id="readerButton"
+            class="icon-button reader-button"
+            type="button"
+            aria-label="调整正文字号"
+            title="调整正文字号（A）"
+            aria-keyshortcuts="A"
+          ><span aria-hidden="true">Aa</span></button>
+          <button
             id="themeButton"
             class="icon-button"
             type="button"
             aria-label="切换夜间模式"
             title="切换夜间模式"
+            aria-keyshortcuts="T"
           >
             <!-- Moon icon (light mode default) — swapped by JS -->
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -86,7 +98,7 @@
     </header>
 
     <!-- Search bar (hidden by default) -->
-    <div id="searchBar" class="search-bar" role="search" hidden>
+    <div id="searchBar" class="search-bar" role="search" aria-label="搜索文章" hidden>
       <div class="search-bar-inner">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="search-icon">
           <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
@@ -98,8 +110,11 @@
           aria-label="搜索当前分类的文章标题"
           placeholder="搜索当前分类的标题…"
           autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          enterkeyhint="search"
         />
-        <span id="searchCount" class="search-count" role="status" hidden></span>
+        <span id="searchCount" class="search-count" role="status" aria-live="polite" hidden></span>
         <button id="searchClose" class="search-close" type="button" aria-label="关闭搜索">&times;</button>
       </div>
     </div>
@@ -116,7 +131,7 @@
         <p role="status">当前分类中没有匹配的标题</p>
         <button id="clearSearch" class="text-button" type="button">清除搜索</button>
       </div>
-      <section id="feed" class="feed" aria-label="新闻列表"></section>
+      <section id="feed" class="feed" aria-label="新闻列表" tabindex="-1"></section>
     </main>
 
     <!-- ============================================================
