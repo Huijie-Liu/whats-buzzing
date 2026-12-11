@@ -2769,3 +2769,30 @@ body.theme-dark {
     bottom: calc(14px + 46px + 12px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* =========================================================================
+   20. HEADLINE WRAPPING & TYPE SIZE
+   Natural wrapping (no balanced short lines) and larger card copy.
+   ========================================================================= */
+
+.story .title {
+  font-size: calc(var(--text-lg) * var(--reading-scale));
+  line-height: 1.38;
+  text-wrap: normal;
+  letter-spacing: -0.005em;
+}
+
+.story .summary {
+  font-size: calc(var(--text-base) * var(--reading-scale));
+  line-height: 1.58;
+  text-wrap: normal;
+}
+
+.story .card-kicker,
+.story .links {
+  font-size: var(--text-xs);
+}
+
+.column-name {
+  font-size: var(--text-base);
+}
