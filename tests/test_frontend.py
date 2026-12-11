@@ -307,21 +307,24 @@ class FrontendTests(unittest.TestCase):
         help_modal = self._page.locator(".kbd-help")
         self.assertTrue(help_modal.is_visible())
 
-    def test_header_actions_and_centered_tabs(self):
-        """The category bar stays centered when the side controls differ in width."""
+    def test_header_actions_and_single_row_nav(self):
+        """Summary is a floating button; brand and tabs share one row."""
         self._go()
-        buttons = self._page.locator(".topbar .actions button")
-        self.assertEqual(buttons.evaluate_all("(buttons) => buttons.map((button) => button.id)"),
-                         ["summaryButton"])
+        self.assertEqual(self._page.locator(".topbar .actions button").count(), 0)
+        self.assertTrue(self._page.locator(".summary-fab").is_visible())
         self.assertEqual(self._page.locator("#sourceNav").count(), 0)
 
         tabs = self._page.locator("#categoryTabs")
+        brand = self._page.locator(".brand")
         for width in (320, 393, 768, 900, 901, 1440, 1920):
             with self.subTest(width=width):
                 self._page.set_viewport_size({"width": width, "height": 800})
-                bounds = tabs.bounding_box()
-                self.assertIsNotNone(bounds)
-                self.assertAlmostEqual(bounds["x"] + bounds["width"] / 2, width / 2, delta=1)
+                tb = tabs.bounding_box()
+                bb = brand.bounding_box()
+                self.assertIsNotNone(tb)
+                self.assertIsNotNone(bb)
+                self.assertLess(tb["y"], bb["y"] + bb["height"])
+                self.assertLessEqual(tb["x"] + tb["width"], width + 1)
 
     def test_search_filter(self):
         """Search filters cards by title."""

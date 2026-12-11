@@ -38,7 +38,7 @@
     <a class="skip-link" href="#feed">跳到新闻流</a>
 
     <!-- ============================================================
-    TOPBAR — brand, category tabs, actions
+    TOPBAR — brand + category tabs (one line)
     ============================================================ -->
     <header class="topbar" id="topbar">
       <div class="topbar-body">
@@ -52,25 +52,25 @@
 
         <nav id="categoryTabs" class="category-tabs" aria-label="新闻类别"></nav>
 
-        <div class="actions" role="group" aria-label="工具栏">
-          <button
-            id="summaryButton"
-            class="icon-button summary-button"
-            type="button"
-            aria-label="AI 总结"
-            title="AI 总结今日要闻"
-            aria-haspopup="dialog"
-            aria-keyshortcuts="S"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
-              <polygon points="12,2 15.09,8.26 22,9.27 17,14.14 18.18,21.02 12,17.77 5.82,21.02 7,14.14 2,9.27 8.91,8.26"/>
-            </svg>
-            <span class="summary-button-label" aria-live="polite">AI 简报</span>
-          </button>
-        </div>
       </div>
       <div id="loadBar" class="load-bar" hidden aria-hidden="true"><span></span></div>
     </header>
+
+    <button
+      id="summaryButton"
+      class="summary-fab summary-button"
+      type="button"
+      aria-label="AI 总结"
+      title="AI 总结今日要闻"
+      aria-haspopup="dialog"
+      aria-keyshortcuts="S"
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
+        <polygon points="12,2 15.09,8.26 22,9.27 17,14.14 18.18,21.02 12,17.77 5.82,21.02 7,14.14 2,9.27 8.91,8.26"/>
+      </svg>
+      <span class="summary-button-label" aria-live="polite">AI 简报</span>
+    </button>
+
 
     <!-- Search bar (hidden by default) -->
     <div id="searchBar" class="search-bar" role="search" aria-label="搜索文章" hidden>
