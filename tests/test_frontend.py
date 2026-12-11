@@ -383,14 +383,21 @@ class FrontendTests(unittest.TestCase):
             self._page.locator(".summary-section h3").all_text_contents(),
             ["今日概览", "深度分析"],
         )
-        # Floating window, not fullscreen: the card leaves margins around itself.
+        # Centered floating window, not fullscreen: margins on every side.
         card = self._page.locator(".summary-card").bounding_box()
         viewport = self._page.viewport_size
         self.assertLess(card["width"], viewport["width"] - 16)
         self.assertLess(card["height"], viewport["height"] - 16)
-        # Clicking the button again collapses the floating brief.
-        self._page.locator("#summaryButton").click()
-        self.assertEqual(self._page.locator(".summary-overlay").count(), 0)
+        self.assertGreater(card["x"], 0)
+        self.assertGreater(card["y"], 0)
+        # The header only carries the centered title, no action buttons.
+        self.assertEqual(self._page.locator(".summary-card-header button").count(), 0)
+        self.assertEqual(
+            self._page.locator(".summary-title").text_content(), "AI 要闻简报"
+        )
+        # Escape closes with an exit animation, then the overlay is removed.
+        self._page.keyboard.press("Escape")
+        self._page.wait_for_selector(".summary-overlay", state="detached", timeout=3000)
         self.assertEqual(self._page.locator("#summaryButton").get_attribute("aria-expanded"), "false")
 
 

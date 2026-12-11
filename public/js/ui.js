@@ -65,14 +65,6 @@ function closeIcon(size = 18) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>`;
 }
 
-function refreshIcon(size = 16) {
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`;
-}
-
-function copyIcon(size = 16) {
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
-}
-
 // =========================================================================
 // Theme
 // =========================================================================
@@ -85,7 +77,6 @@ export function setTheme(theme) {
   document.body.classList.toggle("theme-dark", state.theme === "dark");
   $('meta[name="theme-color"]').content = state.theme === "dark" ? "#13161a" : "#fcfbf8";
   syncThemeButton(els.theme);
-  syncThemeButton(summaryState.modal?.querySelector(".summary-theme"));
   if (changed && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     document.body.classList.add("theme-transition");
     setTimeout(() => document.body.classList.remove("theme-transition"), 260);
@@ -1069,15 +1060,38 @@ function unmountOverlay(overlay) {
 let summaryPreviousFocus = null;
 
 function dismissSummaryModal() {
-  if (summaryState.modal) {
-    summaryState.modal.remove();
-    summaryState.modal = null;
-    summaryState.waiting = false;
-    const previous = summaryPreviousFocus;
-    summaryPreviousFocus = null;
-    if (previous && previous.isConnected) previous.focus({ preventScroll: true });
-    updateSummaryButton();
+  const modal = summaryState.modal;
+  if (!modal || modal.dataset.closing) return;
+
+  modal.dataset.closing = "true";
+  summaryState.modal = null;
+  summaryState.waiting = false;
+  updateSummaryButton();
+
+  const card = modal.querySelector(".summary-card");
+  const previous = summaryPreviousFocus;
+  summaryPreviousFocus = null;
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    modal.remove();
+    if (!modal.dataset.skipFocus && previous && previous.isConnected) {
+      previous.focus({ preventScroll: true });
+    }
+  };
+
+  // Respect reduced-motion: close immediately when animations are disabled.
+  if (!card || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    finish();
+    return;
   }
+
+  modal.classList.add("is-closing");
+  card.addEventListener("animationend", (e) => {
+    if (e.animationName === "summary-card-out") finish();
+  }, { once: true });
+  setTimeout(finish, 260);
 }
 
 /** Format the summary metadata line: generation time + coverage. */
@@ -1202,25 +1216,14 @@ function refreshModalBody() {
   const busy = summaryState.waiting || summaryState.loading;
   body.innerHTML = buildSummaryBody();
   body.setAttribute("aria-busy", busy);
-
-  const status = summaryState.waiting ? "等待读取新闻"
-    : summaryState.loading ? "生成中"
-      : summaryState.error ? "生成失败" : "";
-  const statusElement = modal.querySelector(".summary-status");
-  if (statusElement.textContent !== status) statusElement.textContent = status;
-  statusElement.classList.toggle("is-loading", busy);
-  statusElement.hidden = !status;
-
-  const refresh = modal.querySelector(".summary-refresh");
-  refresh.disabled = busy;
-  const refreshLabel = summaryState.text ? "重新生成简报" : "重试生成简报";
-  refresh.setAttribute("aria-label", refreshLabel);
-  refresh.title = refreshLabel;
-  modal.querySelector(".summary-copy").disabled = !summaryState.text || busy;
 }
 
 function buildSummaryModal() {
   if (summaryState.modal) return;
+  document.querySelectorAll(".summary-overlay.is-closing").forEach((el) => {
+    el.dataset.skipFocus = "1";
+    el.remove();
+  });
 
   const modal = document.createElement("div");
   modal.className = "summary-overlay";
@@ -1233,58 +1236,16 @@ function buildSummaryModal() {
   modal.innerHTML = `
     <div class="summary-card" id="summary-panel" tabindex="-1">
       <div class="summary-card-header">
-        <div class="summary-heading">
-          <h2 class="summary-title" id="summary-title">AI 要闻简报</h2>
-          <p class="summary-status" role="status" hidden></p>
-        </div>
-        <div class="summary-actions">
-          <button class="summary-action summary-refresh" type="button" aria-label="重新生成" title="重新生成">
-            ${refreshIcon()}
-          </button>
-          <button class="summary-action summary-copy" type="button" aria-label="复制总结" title="复制总结">
-            ${copyIcon()}
-          </button>
-          <button class="summary-action summary-theme" type="button" aria-label="切换夜间模式" title="切换夜间模式">
-            ${moonIcon(16)}
-          </button>
-          <button class="summary-close" type="button" aria-label="关闭">
-            ${closeIcon()}
-          </button>
-        </div>
+        <h2 class="summary-title" id="summary-title">AI 要闻简报</h2>
       </div>
       <div class="summary-card-body" tabindex="0" aria-label="简报正文"></div>
     </div>`;
 
-  const body = modal.querySelector(".summary-card-body");
-  const close = modal.querySelector(".summary-close");
-  close.addEventListener("click", dismissSummaryModal);
-  modal.querySelector(".summary-refresh").addEventListener("click", () => {
-    const refresh = Boolean(summaryState.text);
-    close.focus();
-    body.scrollTop = 0;
-    startSummaryFetch({ refresh });
-  });
-  modal.querySelector(".summary-theme").addEventListener("click", () =>
-    setTheme(state.theme === "dark" ? "light" : "dark"));
-
-  const copyBtn = modal.querySelector(".summary-copy");
-  copyBtn.addEventListener("click", async () => {
-    if (!summaryState.text) return;
-    try {
-      await navigator.clipboard.writeText(summaryState.text);
-      copyBtn.classList.add("copied");
-      copyBtn.title = "已复制";
-      copyBtn.setAttribute("aria-label", "已复制");
-      setTimeout(() => {
-        copyBtn.classList.remove("copied");
-        copyBtn.title = "复制总结";
-        copyBtn.setAttribute("aria-label", "复制总结");
-      }, 1500);
-    } catch { /* clipboard unavailable */ }
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) dismissSummaryModal();
   });
   document.body.appendChild(modal);
   modal.querySelector(".summary-card")?.focus({ preventScroll: true });
-  syncThemeButton(modal.querySelector(".summary-theme"));
   updateSummaryButton();
   refreshModalBody();
 

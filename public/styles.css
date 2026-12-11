@@ -164,12 +164,18 @@ h1 {
   font-weight: 740;
 }
 
-.brand-copy { min-width: 0; }
+.brand-copy {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 
 .last-updated,
 .feed-status {
   display: block;
-  margin-top: 3px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
   color: var(--muted);
   font-size: var(--text-xs);
   white-space: nowrap;
@@ -262,14 +268,20 @@ h1 {
 .story.hidden-by-search { display: none; }
 .column.hidden-by-search { display: none; }
 
+/* Floating toolbar that shares the columns' rounded-card geometry. */
 .topbar {
   --category-width: 440px;
   flex: 0 0 auto;
-  z-index: 10;
-  border-bottom: 1px solid var(--topbar-line);
-  background: var(--topbar-bg);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  z-index: 30;
+  width: min(1660px, calc(100% - 40px));
+  margin: 10px auto 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-column, 16px);
+  background: color-mix(in srgb, var(--topbar-bg) 90%, transparent);
+  box-shadow: var(--shadow-sm), 0 10px 28px rgba(25, 27, 31, 0.045);
+  backdrop-filter: blur(18px) saturate(1.25);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  overflow: hidden;
   padding: 0;
 
   .topbar-body {
@@ -1178,114 +1190,72 @@ body.theme-dark .column[data-source="washingtonpost"] .column-head::after {
    11. COMPONENTS: AI SUMMARY MODAL
    ========================================================================= */
 
-/* Floating brief anchored above the pill button. The overlay itself is
-   click-through so the feed stays usable while the brief is open. */
+/* Centered floating brief. The transparent overlay catches outside clicks
+   so tapping anywhere around the window dismisses it. */
 .summary-overlay {
   position: fixed;
   inset: 0;
   z-index: 100;
   display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
-  padding: 0 16px calc(24px + 48px + 14px + env(safe-area-inset-bottom, 0px));
+  align-items: center;
+  justify-content: center;
+  padding: clamp(16px, 4vw, 48px);
   background: transparent;
-  pointer-events: none;
-  animation: fade-in 0.18s ease both;
+  cursor: default;
 }
 
 .summary-card {
-  pointer-events: auto;
-  width: min(440px, calc(100vw - 32px));
-  max-height: min(64dvh, 620px);
+  width: min(680px, calc(100vw - 48px));
+  max-height: min(78dvh, 760px);
   display: flex;
   flex-direction: column;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   background: var(--panel);
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22), 0 4px 14px rgba(15, 23, 42, 0.1);
+  box-shadow: 0 28px 70px rgba(15, 23, 42, 0.24), 0 6px 18px rgba(15, 23, 42, 0.1);
   cursor: default;
-  animation: fade-up var(--ease-slow) both;
+  animation: summary-card-in 0.26s cubic-bezier(0.22, 0.9, 0.28, 1) both;
 
   &:focus { outline: none; }
+}
+
+.summary-overlay.is-closing .summary-card {
+  animation: summary-card-out 0.18s ease both;
+}
+
+@keyframes summary-card-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.965); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes summary-card-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to   { opacity: 0; transform: translateY(6px) scale(0.97); }
 }
 
 .summary-card-header {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
+  justify-content: center;
+  padding: 15px 20px 12px;
   border-bottom: 1px solid var(--line);
-  font-size: var(--text-md);
-  font-weight: 700;
   color: var(--ink);
 }
-
-.summary-heading { flex: 1 1 auto; min-width: 0; }
 
 .summary-title {
   margin: 0;
   font-family: var(--font-display);
   font-size: var(--text-lg);
+  font-weight: 680;
   line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-align: center;
 }
 
-.summary-status {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: 500;
-}
-
-.summary-status.is-loading {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-
-  &::before {
-    content: "";
-    flex: 0 0 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--accent-ink);
-  }
-}
-
-.summary-loading > svg,
-.summary-status.is-loading::before {
+.summary-loading > svg {
   transform-origin: center;
   animation: summary-breathe 2.4s ease-in-out infinite;
-}
-
-.summary-actions {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-
-.summary-action {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--panel);
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 15px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: color var(--ease-out), border-color var(--ease-out);
-
-  &:hover:not(:disabled) { color: var(--ink); border-color: var(--line-strong); }
-  &:disabled { opacity: 0.4; cursor: not-allowed; }
-
-  &.copied {
-    color: #2f9e5f;
-    border-color: color-mix(in srgb, #2f9e5f 55%, var(--line));
-  }
 }
 
 .summary-close {
@@ -1917,29 +1887,28 @@ body.theme-dark .column[data-source="washingtonpost"] .column-head::after {
     scroll-snap-align: center;
   }
 
-  /* Summary modal → compact floating window, never fullscreen */
+  /* Summary window stays centered, with visible margins around it. */
   .summary-overlay {
-    padding: 0 12px calc(14px + 46px + 12px + env(safe-area-inset-bottom, 0px));
-    align-items: flex-end;
-    justify-content: flex-end;
+    padding: 14px;
+    align-items: center;
+    justify-content: center;
     background: transparent;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
 
   .summary-card {
-    width: calc(100vw - 24px);
-    max-height: min(72dvh, 640px);
+    width: calc(100vw - 28px);
+    max-height: min(82dvh, 720px);
     height: auto;
     border-radius: var(--radius-lg);
     border: 1px solid var(--line-strong);
     box-shadow: 0 20px 50px rgba(15, 23, 42, 0.24), 0 4px 12px rgba(15, 23, 42, 0.1);
   }
 
-  .summary-card-header { padding-top: var(--space-sm); }
   .summary-card-body { padding-bottom: max(18px, env(safe-area-inset-bottom)); }
 
-  .summary-action, .summary-close {
+  .summary-close {
     width: 38px;
     height: 38px;
   }
@@ -2310,7 +2279,7 @@ button, .category-tab, .icon-button, .title, .media {
 }
 
 .summary-card {
-  width: min(440px, calc(100vw - 32px));
+  width: min(680px, calc(100vw - 32px));
 }
 
 .summary-card-body {
@@ -2562,7 +2531,9 @@ body.theme-dark {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 10px clamp(14px, 1.8vw, 24px);
+  width: 100%;
+  margin: 0;
+  padding: 8px clamp(12px, 1.5vw, 18px);
 }
 .brand {
   flex: 0 1 auto;
@@ -2570,24 +2541,48 @@ body.theme-dark {
 }
 .brand h1 {
   font-size: clamp(18px, 0.9vw + 15px, 21px);
+  font-weight: 680;
+  letter-spacing: -0.015em;
   white-space: nowrap;
 }
+.brand h1::before {
+  content: "✦";
+  margin-right: 0.42em;
+  color: #f0a030;
+  font-size: 0.72em;
+  vertical-align: 0.08em;
+}
 .category-tabs {
-  flex: 0 1 var(--category-width);
+  flex: 0 0 auto;
   width: auto;
   max-width: 100%;
   min-width: 0;
   margin-left: auto;
   display: flex;
-  justify-content: center;
-  gap: 3px;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 3px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
   overflow-x: auto;
 }
 .category-tab {
   flex: 0 0 auto;
-  min-width: 64px;
-  min-height: 34px;
-  padding: 0 12px;
+  min-width: 62px;
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-weight: 560;
+}
+.category-tab.active {
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  font-weight: 680;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-ink) 16%, transparent);
+}
+.category-tab:hover:not(.active) {
+  background: color-mix(in srgb, var(--soft) 62%, transparent);
 }
 
 /* ---- Denser feed and cards ---- */
@@ -2727,13 +2722,16 @@ body.theme-dark {
   .topbar .topbar-body { gap: 8px; padding: 9px 14px; }
   .brand { flex: 0 0 auto; }
   .brand h1 { overflow: hidden; text-overflow: ellipsis; }
+  .brand-copy { display: block; }
+  .last-updated,
+  .feed-status { margin-top: 2px; padding-left: 0; border-left: 0; }
   .category-tabs {
     flex: 1 1 0;
     width: auto;
     max-width: 560px;
     min-width: 0;
     margin-left: 4px;
-    justify-content: flex-start;
+    justify-content: flex-end;
   }
   .category-tab { min-width: 58px; padding: 0 9px; }
 }
@@ -2785,9 +2783,14 @@ body.theme-dark {
 .brand-short { display: none; }
 
 @media (max-width: 540px) {
+  .topbar {
+    width: calc(100% - 20px);
+    margin-top: 8px;
+    border-radius: 14px;
+  }
   .topbar .topbar-body {
     gap: 6px;
-    padding: 8px 10px;
+    padding: 7px 8px;
   }
   .brand h1 { font-size: 16px; }
   .brand-long { display: none; }
