@@ -288,13 +288,15 @@ class FrontendTests(unittest.TestCase):
         self.assertIn("综合", active_tab.text_content() or "")
 
     def test_theme_toggle(self):
-        """Pressing t toggles dark mode."""
+        """The shortcut and toolbar button toggle the theme."""
         self._go()
         body = self._page.locator("body")
         self.assertFalse("theme-dark" in (body.get_attribute("class") or ""))
         self._page.keyboard.press("t")
         self._page.wait_for_timeout(200)
         self.assertTrue("theme-dark" in (body.get_attribute("class") or ""))
+        self._page.get_by_role("button", name="切换日间模式").click()
+        self.assertNotIn("theme-dark", body.get_attribute("class") or "")
 
     def test_help_modal(self):
         """Pressing ? shows the keyboard help overlay."""
@@ -304,13 +306,21 @@ class FrontendTests(unittest.TestCase):
         help_modal = self._page.locator(".kbd-help")
         self.assertTrue(help_modal.is_visible())
 
-    def test_help_button_in_header(self):
-        """The ? button in the header opens the help modal."""
+    def test_header_actions_and_centered_tabs(self):
+        """The category bar stays centered when the side controls differ in width."""
         self._go()
-        self._page.locator("#helpButton").click()
-        self._page.wait_for_timeout(300)
-        help_modal = self._page.locator(".kbd-help")
-        self.assertTrue(help_modal.is_visible())
+        buttons = self._page.locator(".topbar .actions button")
+        self.assertEqual(buttons.evaluate_all("(buttons) => buttons.map((button) => button.id)"),
+                         ["summaryButton", "themeButton"])
+        self.assertEqual(self._page.locator("#sourceNav").count(), 0)
+
+        tabs = self._page.locator("#categoryTabs")
+        for width in (320, 393, 768, 900, 901, 1440, 1920):
+            with self.subTest(width=width):
+                self._page.set_viewport_size({"width": width, "height": 800})
+                bounds = tabs.bounding_box()
+                self.assertIsNotNone(bounds)
+                self.assertAlmostEqual(bounds["x"] + bounds["width"] / 2, width / 2, delta=1)
 
     def test_search_filter(self):
         """Search filters cards by title."""
@@ -330,6 +340,8 @@ class FrontendTests(unittest.TestCase):
         # Check search count is shown
         search_count = self._page.locator("#searchCount")
         self.assertFalse(search_count.is_hidden())
+        self._page.keyboard.press("Escape")
+        self.assertTrue(search_input.is_hidden())
 
     def test_last_updated_display(self):
         """After feed loads, the updated timestamp is visible."""
@@ -340,16 +352,33 @@ class FrontendTests(unittest.TestCase):
         self.assertIn("更新于", text)
 
     def test_summary_modal_overview_and_meta(self):
-        """The AI digest renders the overview panel, analysis and coverage meta."""
+        """The briefing animates while loading and renders its sections without a TOC."""
+        self._page.add_init_script("""
+            const originalFetch = window.fetch.bind(window);
+            const waitForSummary = new Promise((resolve) => { window.releaseSummary = resolve; });
+            window.fetch = async (url, options) => {
+                if (url === "/api/summary") await waitForSummary;
+                return originalFetch(url, options);
+            };
+        """)
         self._go()
         self._page.locator("#summaryButton").click()
+        status = self._page.locator(".summary-status.is-loading")
+        self.assertEqual(status.text_content(), "生成中")
+        self.assertEqual(
+            status.evaluate("(el) => getComputedStyle(el, '::before').animationName"),
+            "summary-breathe",
+        )
+        self._page.evaluate("window.releaseSummary()")
         self._page.wait_for_selector(".summary-overview", timeout=10000)
+        self.assertEqual(status.count(), 0)
         self.assertTrue(self._page.locator(".summary-deep").is_visible())
         meta = self._page.locator(".summary-meta").first.text_content() or ""
         self.assertIn("基于 3 条新闻", meta)
         self.assertIn("1 个来源", meta)
+        self.assertEqual(self._page.locator(".summary-card-body nav").count(), 0)
         self.assertEqual(
-            self._page.locator(".toc-chip").all_text_contents(),
+            self._page.locator(".summary-section h3").all_text_contents(),
             ["今日概览", "深度分析"],
         )
 

@@ -31,18 +31,14 @@ function cacheElements() {
     categoryTabs:  $("#categoryTabs"),
     feed:           $("#feed"),
     theme:          $("#themeButton"),
-    helpButton:     $("#helpButton"),
     template:       $("#articleTemplate"),
     summaryButton:  $("#summaryButton"),
     lastUpdated:    $("#lastUpdated"),
-    searchButton:   $("#searchButton"),
+    feedStatus:     $("#feedStatus"),
     searchBar:      $("#searchBar"),
     searchInput:    $("#searchInput"),
     searchCount:    $("#searchCount"),
     searchClose:    $("#searchClose"),
-    refresh:        $("#refreshButton"),
-    sourceNav:      $("#sourceNav"),
-    feedStatus:     $("#feedStatus"),
     errorBox:       $("#errorBox"),
     feedError:      $("#feedError"),
     retryFeed:      $("#retryFeed"),
@@ -708,7 +704,6 @@ function renderFeedStatus() {
   els.errorBox.hidden = state.loading || !message;
   if (!els.errorBox.hidden) els.feedError.textContent = message;
 
-  els.refresh.classList.toggle("is-refreshing", state.loading);
   els.feed.setAttribute("aria-busy", state.loading);
   els.feedStatus.hidden = !state.loading;
   if (state.loading) {
@@ -829,7 +824,6 @@ function updateItemTranslation(itemId, field) {
 export function render() {
   renderCategoryTabs();
   renderColumns();
-  renderSourceNav();
   refreshColumns();
 }
 
@@ -841,44 +835,6 @@ function refreshColumns() {
 
 function scrollBehavior() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-}
-
-function renderSourceNav() {
-  els.sourceNav.replaceChildren(...activeGroupSources().map((source) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "source-link";
-    button.dataset.source = source.key;
-    button.textContent = source.label;
-    button.style.setProperty("--source-accent", source.accent);
-    button.setAttribute("aria-controls", "source-" + source.key);
-    button.addEventListener("click", () => {
-      const column = document.getElementById("source-" + source.key);
-      column.querySelector(".column-list").focus({ preventScroll: true });
-      column.scrollIntoView({ inline: "start", block: "nearest", behavior: scrollBehavior() });
-      clearSelection();
-      syncSourceNav(source.key);
-    });
-    return button;
-  }));
-}
-
-function syncSourceNav(preferredSource) {
-  const bounds = els.feed.getBoundingClientRect();
-  const columns = columnEls().filter((column) => !column.classList.contains("hidden-by-search"));
-  const front = columns.find((column) => {
-    const rect = column.getBoundingClientRect();
-    const center = (rect.left + rect.right) / 2;
-    return center >= bounds.left && center <= bounds.right;
-  });
-  const focused = document.activeElement?.closest(".column");
-  const active = preferredSource || (columns.includes(focused) && columnInView(focused) ? focused : front)?.dataset.source;
-  for (const button of els.sourceNav.children) {
-    const key = button.dataset.source;
-    button.hidden = document.getElementById("source-" + key).classList.contains("hidden-by-search");
-    if (key === active) button.setAttribute("aria-current", "true");
-    else button.removeAttribute("aria-current");
-  }
 }
 
 // =========================================================================
@@ -902,9 +858,6 @@ function initScrollTop() {
     btn.classList.toggle("visible", scrolled);
     btn.tabIndex = scrolled ? 0 : -1;
   }, { capture: true, passive: true });
-  els.feed.addEventListener("scroll", () => syncSourceNav(), { passive: true });
-  els.feed.addEventListener("focusin", () => syncSourceNav());
-  window.addEventListener("resize", () => syncSourceNav());
 }
 
 // =========================================================================
@@ -945,7 +898,6 @@ function switchGroupWithState(groupKey) {
   render();
   els.feed.scrollLeft = 0;
   restoreGroupScrollState();
-  syncSourceNav();
 }
 
 // =========================================================================
@@ -1043,13 +995,8 @@ function buildSummaryBody() {
          </div>`;
   }
   if (summaryState.text) {
-    const { toc, html } = parseSummary(summaryState.text);
-    const nav = toc.length > 1
-      ? `<nav class="summary-toc" aria-label="板块导航">${toc.map((s) =>
-          `<button class="toc-chip" type="button" data-target="${s.id}">${escapeHtml(s.label)}</button>`
-        ).join("")}</nav>`
-      : "";
-    return `${buildSummaryMeta()}${nav}<div class="summary-text">${html}</div>
+    const html = renderSummarySections(summaryState.text);
+    return `${buildSummaryMeta()}<div class="summary-text">${html}</div>
       <div class="summary-note">由 DeepSeek 生成，内容可能有误，请以原文为准。</div>`;
   }
   return '<div class="summary-text">当前没有可总结的内容。</div>';
@@ -1073,19 +1020,15 @@ function formatSummaryInline(text) {
   }).join("");
 }
 
-function parseSummary(text) {
+function renderSummarySections(text) {
   const sections = text.split(/\r?\n\s*\r?\n/);
-  const toc = [];
-  const blocks = sections.map((section, i) => {
+  const blocks = sections.map((section) => {
     section = section.trim();
     if (!section) return "";
 
     const lines = section.split(/\r?\n/);
     const heading = /^\*\*(.+?)\*\*$/.exec(lines[0].trim())?.[1];
     const bodyLines = heading ? lines.slice(1) : lines;
-    const id = `sum-sec-${i}`;
-    if (heading) toc.push({ id, label: heading });
-
     let sectionClass = "";
     if (heading === "今日概览") sectionClass = " summary-overview";
     else if (heading === "深度分析") sectionClass = " summary-deep";
@@ -1107,10 +1050,10 @@ function parseSummary(text) {
     }
     flush();
 
-    return `<section class="summary-section${sectionClass}" id="${id}">${body}</section>`;
+    return `<section class="summary-section${sectionClass}">${body}</section>`;
   });
 
-  return { toc, html: blocks.filter(Boolean).join("") };
+  return blocks.join("");
 }
 
 let summaryFrame = null;
@@ -1136,6 +1079,7 @@ function refreshModalBody() {
       : summaryState.error ? "生成失败" : "";
   const statusElement = modal.querySelector(".summary-status");
   if (statusElement.textContent !== status) statusElement.textContent = status;
+  statusElement.classList.toggle("is-loading", busy);
   statusElement.hidden = !status;
 
   const refresh = modal.querySelector(".summary-refresh");
@@ -1210,14 +1154,6 @@ function buildSummaryModal() {
   });
   modal.addEventListener("click", (e) => {
     if (e.target === modal) dismissSummaryModal();
-  });
-
-  // TOC chip clicks (delegated) -> scroll to section
-  body.addEventListener("click", (e) => {
-    const chip = e.target.closest(".toc-chip");
-    if (!chip) return;
-    const target = body.querySelector(`#${chip.dataset.target}`);
-    target?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
   });
 
   document.body.appendChild(modal);
@@ -1368,10 +1304,12 @@ function isTypingTarget(el) {
 
 // ---- Search / filter ---------------------------------------------------
 
+let searchReturnFocus = null;
+
 function openSearch() {
+  searchReturnFocus = document.activeElement;
   state.searchQuery = "";
   els.searchBar.hidden = false;
-  els.searchButton.setAttribute("aria-expanded", "true");
   els.searchInput.value = "";
   els.searchCount.hidden = true;
   els.searchInput.focus();
@@ -1381,11 +1319,13 @@ function openSearch() {
 function closeSearch() {
   state.searchQuery = "";
   els.searchBar.hidden = true;
-  els.searchButton.setAttribute("aria-expanded", "false");
   els.searchInput.value = "";
   els.searchCount.hidden = true;
   applySearchFilter();
-  els.searchButton.focus();
+  const target = searchReturnFocus?.isConnected && searchReturnFocus !== document.body
+    ? searchReturnFocus : els.categoryTabs.querySelector(".active");
+  target?.focus({ preventScroll: true });
+  searchReturnFocus = null;
 }
 
 function applySearchFilter() {
@@ -1416,7 +1356,6 @@ function applySearchFilter() {
   if (query) els.searchCount.textContent = `${totalVisible} / ${totalAll} 篇`;
   els.searchEmpty.hidden = !query || totalVisible > 0 || pending;
   restoreSelection();
-  syncSourceNav();
 }
 
 function toggleHelp() {
@@ -1586,20 +1525,11 @@ function bindEvents() {
   els.theme.addEventListener("click", () =>
     setTheme(state.theme === "dark" ? "light" : "dark"));
 
-  // Keyboard help
-  els.helpButton.addEventListener("click", toggleHelp);
-
   // AI Summary button
   els.summaryButton.addEventListener("click", onSummaryClick);
-  els.refresh.innerHTML = refreshIcon(18);
-  els.refresh.addEventListener("click", () => loadFeed());
   els.retryFeed.addEventListener("click", () => loadFeed());
 
   // Search
-  els.searchButton.addEventListener("click", () => {
-    if (els.searchBar.hidden) openSearch();
-    else closeSearch();
-  });
   els.searchInput.addEventListener("input", applySearchFilter);
   els.searchClose.addEventListener("click", closeSearch);
   els.clearSearch.addEventListener("click", () => {
@@ -1619,12 +1549,10 @@ function bindEvents() {
 // ---- Last-updated display -----------------------------------------------
 
 function updateLastUpdatedDisplay() {
-  if (state.lastUpdated && els.lastUpdated) {
-    els.lastUpdated.hidden = false;
-    els.lastUpdated.dateTime = state.lastUpdated;
-    const time = formatRelativeTime(state.lastUpdated);
-    els.lastUpdated.textContent = `更新于 ${time}`;
-  }
+  els.lastUpdated.hidden = state.loading || !state.lastUpdated;
+  if (els.lastUpdated.hidden) return;
+  els.lastUpdated.dateTime = state.lastUpdated;
+  els.lastUpdated.textContent = `更新于 ${formatRelativeTime(state.lastUpdated)}`;
 }
 
 let lastUpdatedTimer = null;

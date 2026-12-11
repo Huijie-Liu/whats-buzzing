@@ -49,6 +49,7 @@
           <div class="brand-copy">
             <h1>What's Buzzing</h1>
             <time id="lastUpdated" class="last-updated" hidden></time>
+            <span id="feedStatus" class="feed-status" role="status" hidden></span>
           </div>
         </div>
 
@@ -67,34 +68,6 @@
               <polygon points="12,2 15.09,8.26 22,9.27 17,14.14 18.18,21.02 12,17.77 5.82,21.02 7,14.14 2,9.27 8.91,8.26"/>
             </svg>
             <span class="summary-button-label">AI 简报</span>
-          </button>
-          <button
-            id="searchButton"
-            class="icon-button"
-            type="button"
-            aria-label="搜索文章"
-            title="搜索文章"
-            aria-expanded="false"
-            aria-controls="searchBar"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
-            </svg>
-          </button>
-          <button id="refreshButton" class="icon-button" type="button"
-            aria-label="刷新新闻" title="刷新新闻" aria-controls="feed"></button>
-          <button
-            id="helpButton"
-            class="icon-button"
-            type="button"
-            aria-label="键盘快捷键"
-            title="键盘快捷键"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
-              <circle cx="12" cy="12" r="10"/>
-              <path d="M12 17h.01"/>
-            </svg>
           </button>
           <button
             id="themeButton"
@@ -135,10 +108,6 @@
     MAIN — error notice + multi-column feed board
     ============================================================ -->
     <main class="shell">
-      <div class="feed-toolbar">
-        <nav id="sourceNav" class="source-nav" aria-label="新闻来源"></nav>
-        <span id="feedStatus" class="feed-status" role="status" hidden></span>
-      </div>
       <div id="errorBox" class="notice" hidden>
         <span id="feedError" role="status"></span>
         <button id="retryFeed" class="text-button" type="button">重试</button>
