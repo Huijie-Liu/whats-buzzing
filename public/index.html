@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>What's Buzzing — 多源新闻聚合</title>
     <meta name="description" content="What's Buzzing — 多源新闻聚合，AI 翻译与要闻总结。追踪 Hacker News、知乎、路透社、BBC、彭博社等 18 个来源的热门内容。" />
-    <meta name="theme-color" content="#f7f8f8" />
+    <meta name="theme-color" content="#fcfbf8" />
     <meta property="og:title" content="What's Buzzing" />
     <meta property="og:description" content="多源新闻聚合，AI 翻译与要闻总结" />
     <meta property="og:type" content="website" />
@@ -46,8 +46,10 @@
             <circle cx="16" cy="16" r="8" fill="none" stroke="#fff" stroke-width="2.2"/>
             <circle cx="16" cy="16" r="2.6" fill="#fff"/>
           </svg>
-          <h1>What's Buzzing</h1>
-          <span id="lastUpdated" class="last-updated" hidden></span>
+          <div class="brand-copy">
+            <h1>What's Buzzing</h1>
+            <time id="lastUpdated" class="last-updated" hidden></time>
+          </div>
         </div>
 
         <nav id="categoryTabs" class="category-tabs" aria-label="新闻类别"></nav>
@@ -59,10 +61,12 @@
             type="button"
             aria-label="AI 总结"
             title="AI 总结今日要闻"
+            aria-haspopup="dialog"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
               <polygon points="12,2 15.09,8.26 22,9.27 17,14.14 18.18,21.02 12,17.77 5.82,21.02 7,14.14 2,9.27 8.91,8.26"/>
             </svg>
+            <span class="summary-button-label">AI 简报</span>
           </button>
           <button
             id="searchButton"
@@ -70,11 +74,15 @@
             type="button"
             aria-label="搜索文章"
             title="搜索文章"
+            aria-expanded="false"
+            aria-controls="searchBar"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
             </svg>
           </button>
+          <button id="refreshButton" class="icon-button" type="button"
+            aria-label="刷新新闻" title="刷新新闻" aria-controls="feed"></button>
           <button
             id="helpButton"
             class="icon-button"
@@ -105,7 +113,7 @@
     </header>
 
     <!-- Search bar (hidden by default) -->
-    <div id="searchBar" class="search-bar" hidden>
+    <div id="searchBar" class="search-bar" role="search" hidden>
       <div class="search-bar-inner">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="search-icon">
           <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
@@ -113,11 +121,12 @@
         <input
           id="searchInput"
           class="search-input"
-          type="text"
-          placeholder="搜索文章标题…"
+          type="search"
+          aria-label="搜索当前分类的文章标题"
+          placeholder="搜索当前分类的标题…"
           autocomplete="off"
         />
-        <span id="searchCount" class="search-count" hidden></span>
+        <span id="searchCount" class="search-count" role="status" hidden></span>
         <button id="searchClose" class="search-close" type="button" aria-label="关闭搜索">&times;</button>
       </div>
     </div>
@@ -126,8 +135,19 @@
     MAIN — error notice + multi-column feed board
     ============================================================ -->
     <main class="shell">
-      <section id="errorBox" class="notice" hidden></section>
-      <section id="feed" class="feed" aria-live="polite"></section>
+      <div class="feed-toolbar">
+        <nav id="sourceNav" class="source-nav" aria-label="新闻来源"></nav>
+        <span id="feedStatus" class="feed-status" role="status" hidden></span>
+      </div>
+      <div id="errorBox" class="notice" hidden>
+        <span id="feedError" role="status"></span>
+        <button id="retryFeed" class="text-button" type="button">重试</button>
+      </div>
+      <div id="searchEmpty" class="empty-state" hidden>
+        <p role="status">当前分类中没有匹配的标题</p>
+        <button id="clearSearch" class="text-button" type="button">清除搜索</button>
+      </div>
+      <section id="feed" class="feed" aria-label="新闻列表"></section>
     </main>
 
     <!-- ============================================================
@@ -136,7 +156,7 @@
     <template id="articleTemplate">
       <article class="story">
         <a class="media" target="_blank" rel="noreferrer">
-          <img loading="lazy" />
+          <img loading="lazy" decoding="async" alt="" />
         </a>
         <div class="story-body">
           <a class="title" target="_blank" rel="noreferrer"></a>

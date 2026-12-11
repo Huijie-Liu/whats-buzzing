@@ -17,9 +17,19 @@ export function toText(value) {
 }
 
 export function escapeHtml(str) {
-  const div = document.createElement("div");
-  div.textContent = str;
-  return div.innerHTML;
+  return toText(str).replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[char]);
+}
+
+export function httpUrl(value) {
+  try {
+    const url = new URL(value);
+    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password
+      ? url.href : "";
+  } catch {
+    return "";
+  }
 }
 
 export function isLiveTitle(title) {
@@ -49,8 +59,8 @@ export function formatRelativeTime(value) {
 /**
  * Read an NDJSON stream from a fetch Response body.
  *
- * Calls ``onEvent(event)`` for each parsed JSON object.  Returns a promise
- * that resolves when the stream ends (or rejects on stream error).
+ * Calls `onEvent(event)` for each parsed JSON object. The callback can
+ * return false to close the reader once the endpoint sends a terminal event.
  *
  * Usage::
  *
@@ -62,24 +72,32 @@ export function formatRelativeTime(value) {
 export async function streamNdjson(response, onEvent) {
   if (!response.body) throw new Error("浏览器不支持流式响应");
 
-  const reader  = response.body.getReader();
+  const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
 
-  while (true) {
-    const { value, done } = await reader.read();
-    buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() || "";
+  let ended = false;
+  try {
+    while (!ended) {
+      const { value, done } = await reader.read();
+      ended = done;
+      buffer += decoder.decode(value, { stream: !done });
+      const lines = buffer.split("\n");
+      buffer = done ? "" : lines.pop() || "";
 
-    for (const line of lines) {
-      if (!line.trim()) continue;
-      try {
-        const event = JSON.parse(line);
-        onEvent(event);
-      } catch { /* skip malformed */ }
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        let event;
+        try {
+          event = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (event && typeof event === "object" && onEvent(event) === false) return;
+      }
     }
-
-    if (done) break;
+  } finally {
+    if (!ended) await reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
 }

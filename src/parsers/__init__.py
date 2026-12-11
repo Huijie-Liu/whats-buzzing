@@ -8,17 +8,17 @@ Adding a new source kind:
 
 import html as _html
 import json
+import logging
 import re
 import threading
 import time
 import urllib.error
 import urllib.parse
 import xml.etree.ElementTree as ET
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
-from src.cache import TTLLRU
 from src.config import SOURCES, NS, CACHE_SECONDS
 from src.fetch import fetch_url, upscale_image_url
 
@@ -65,6 +65,10 @@ URL_SECTIONS = {
 
 _cache = {}
 _cache_lock = threading.Lock()
+_inflight = {}
+_STALE_RETRY_SECONDS = 30
+_MAX_STALE_SECONDS = 24 * 3600
+_logger = logging.getLogger(__name__)
 
 
 # ── Text / XML helpers ─────────────────────────────────────────────────
@@ -323,18 +327,43 @@ def _get_registry():
 
 
 def fetch_source(source_key):
-    now = time.time()
     with _cache_lock:
+        now = time.monotonic()
         cached = _cache.get(source_key)
-        if cached and now - cached["time"] < CACHE_SECONDS:
+        if cached and now < cached["retry_at"]:
             return cached["payload"]
+        refresh = _inflight.get(source_key)
+        owner = refresh is None
+        if owner:
+            refresh = _inflight[source_key] = Future()
 
-    kind = SOURCES[source_key]["kind"]
-    handler = _get_registry().get(kind)
-    if handler is None:
-        raise RuntimeError(f"Unknown source kind: {kind}")
-    payload = handler(source_key)
+    if not owner:
+        return refresh.result()
 
-    with _cache_lock:
-        _cache[source_key] = {"time": now, "payload": payload}
-    return payload
+    try:
+        kind = SOURCES[source_key]["kind"]
+        handler = _get_registry().get(kind)
+        if handler is None:
+            raise RuntimeError(f"Unknown source kind: {kind}")
+        try:
+            payload = {**handler(source_key), "fetchedAt": iso_now(), "stale": False}
+            fetched_at = time.monotonic()
+            retry_at = fetched_at + CACHE_SECONDS
+        except (OSError, ET.ParseError, json.JSONDecodeError, RuntimeError) as exc:
+            if not cached or time.monotonic() - cached["time"] >= _MAX_STALE_SECONDS:
+                raise
+            _logger.warning("Using cached feed for %s after %s", source_key, type(exc).__name__)
+            payload = {**cached["payload"], "stale": True}
+            fetched_at = cached["time"]
+            retry_at = min(time.monotonic() + _STALE_RETRY_SECONDS, fetched_at + _MAX_STALE_SECONDS)
+
+        with _cache_lock:
+            _cache[source_key] = {"time": fetched_at, "retry_at": retry_at, "payload": payload}
+        refresh.set_result(payload)
+        return payload
+    except BaseException as exc:
+        refresh.set_exception(exc)
+        raise
+    finally:
+        with _cache_lock:
+            del _inflight[source_key]

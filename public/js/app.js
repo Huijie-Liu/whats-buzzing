@@ -37,12 +37,12 @@ if ("serviceWorker" in navigator) {
         // Fail silently — the app works without offline support
       });
 
-    // 新 Service Worker 接管后自动刷新一次，避免继续用旧 JS
-    let reloaded = false;
+    // Reload open pages when upgrading an existing worker.
+    let controller = navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (reloaded) return;
-      reloaded = true;
-      window.location.reload();
+      const next = navigator.serviceWorker.controller;
+      if (controller && next && next !== controller) window.location.reload();
+      controller = next;
     });
   });
 }

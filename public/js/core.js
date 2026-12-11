@@ -61,22 +61,21 @@ function loadReadIds() {
   }
 }
 
-let _itemSeq = 0;
-
 export const state = {
   activeGroup: initialSourceGroup(),
   items: [],
   sourceCounts: new Map(),
+  sourceUpdates: new Map(),
+  sourceErrors: new Set(),
+  pendingSources: new Set(),
   withImages: true,
   theme: localStorage.getItem(THEME_STORAGE_KEY) || "light",
   loading: false,
+  feedError: "",
   readIds: loadReadIds(),
   lastUpdated: null,
   searchQuery: "",
 };
-
-export function nextItemSeq() { return ++_itemSeq; }
-export function resetItemSeq() { _itemSeq = 0; }
 
 // ---- Storage helpers ----------------------------------------------------
 

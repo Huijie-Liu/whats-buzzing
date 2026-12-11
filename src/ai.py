@@ -2,16 +2,18 @@
 
 import hashlib
 import json
+import logging
 import os
 import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from src.cache import RateLimiter, TTLLRU
+from src.cache import RateLimiter, RedisREST, RedisUnavailable, TTLLRU
 from src.config import SOURCES, NON_TRANSLATABLE_SOURCES, SUMMARY_TRANSLATABLE_SOURCES
 
 # ── DeepSeek configuration ─────────────────────────────────────────────
@@ -100,8 +102,9 @@ SUMMARY_MODEL = _usable_model(
 )
 SUMMARY_MAX_TOKENS = 16384
 _deepseek_client = openai.OpenAI(
-    api_key=DEEPSEEK_KEY, base_url=DEEPSEEK_BASE_URL
+    api_key=DEEPSEEK_KEY, base_url=DEEPSEEK_BASE_URL, timeout=45, max_retries=0,
 ) if DEEPSEEK_KEY and openai else None
+_logger = logging.getLogger(__name__)
 
 
 def ai_translation_available():
@@ -121,6 +124,25 @@ def should_translate_summary(source_key):
 
 SUMMARY_LIMITER = RateLimiter(max_calls=5, period=60)
 SUMMARY_MAX_ITEMS = 650
+try:
+    AI_DAILY_CALL_LIMIT = max(0, int(os.environ.get("AI_DAILY_CALL_LIMIT", "300")))
+except ValueError:
+    _logger.warning("Invalid AI_DAILY_CALL_LIMIT; new model calls are disabled")
+    AI_DAILY_CALL_LIMIT = 0
+_daily_limiter = RateLimiter(max_calls=AI_DAILY_CALL_LIMIT, period=86400)
+_redis_url = os.environ.get("UPSTASH_REDIS_REST_URL", "")
+_redis_token = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
+_redis = RedisREST(_redis_url, _redis_token) if _redis_url or _redis_token else None
+_COUNTER_SCRIPT = """
+local used = tonumber(redis.call('GET', KEYS[1]) or '0')
+if used >= tonumber(ARGV[1]) then return 0 end
+if redis.call('INCR', KEYS[1]) == 1 then
+    redis.call('EXPIRE', KEYS[1], ARGV[2])
+end
+return 1
+"""
+SUMMARY_CACHE_TTL = 3 * 3600
+SUMMARY_CACHE = TTLLRU(SUMMARY_CACHE_TTL, 100)
 # Keep the model's input focused: at most a handful of stories per
 # source section, then the newest overall.  This cuts latency and makes
 # the brief read like an edit rather than a dump.
@@ -141,6 +163,21 @@ def summary_allowed(item):
     return SOURCES.get(source, {}).get("category") in SUMMARY_CATEGORIES
 
 
+def _text_field(item, field, limit):
+    value = item.get(field)
+    return value.strip()[:limit] if isinstance(value, str) else ""
+
+
+def _article_url(value):
+    try:
+        parsed = urllib.parse.urlsplit(value)
+        if parsed.scheme in {"http", "https"} and parsed.hostname and not parsed.username:
+            return value
+    except ValueError:
+        pass
+    return ""
+
+
 def select_summary_items(items):
     """Trim the feed to a focused, source-balanced set for the prompt.
 
@@ -148,19 +185,32 @@ def select_summary_items(items):
     preventing one high-volume feed from dominating the brief.
     """
     groups = {}
-    for item in items or []:
-        if not summary_allowed(item):
+    for raw in items or []:
+        if not isinstance(raw, dict):
             continue
-        if not (item.get("title") or "").strip():
+        source = _text_field(raw, "source", 60)
+        title = _text_field(raw, "title", 500)
+        if not title or not summary_allowed({"source": source}):
             continue
-        key = (item.get("source", ""), item.get("section") or "")
-        groups.setdefault(key, []).append(item)
+        section = _text_field(raw, "section", 80)
+        item = {
+            "source": source, "section": section, "title": title,
+            "summary": _text_field(raw, "summary", 100),
+            "url": _article_url(_text_field(raw, "url", 2048)),
+            "discussionUrl": _article_url(_text_field(raw, "discussionUrl", 2048)),
+            "publishedAt": _text_field(raw, "publishedAt", 48),
+        }
+        groups.setdefault((source, section), []).append(item)
 
     # Round-robin across (source, section) groups so every desk gets a
     # seat before any file gets a second helping.
+    def sort_key(item):
+        return (item["publishedAt"], item["url"], item["discussionUrl"],
+                item["source"], item["section"], item["title"], item["summary"])
+
     queues = []
-    for group in groups.values():
-        group.sort(key=lambda item: item.get("publishedAt") or "", reverse=True)
+    for _, group in sorted(groups.items()):
+        group.sort(key=sort_key, reverse=True)
         queues.append(group[:SUMMARY_SECTION_LIMIT])
 
     selected = []
@@ -176,7 +226,7 @@ def select_summary_items(items):
         if not progressed:
             break
 
-    selected.sort(key=lambda item: item.get("publishedAt") or "", reverse=True)
+    selected.sort(key=sort_key, reverse=True)
     return selected
 
 
@@ -192,20 +242,52 @@ TRANSLATION_SYSTEM_PROMPT = "你是一个专业新闻翻译助手，翻译简洁
 SUMMARY_SYSTEM_PROMPT = "你是一位资深新闻编辑，擅长撰写简洁有力的要闻简报。"
 
 
+class AIServiceError(RuntimeError):
+    pass
+
+
+def _allow_counter(key, limit, ttl):
+    try:
+        return _redis.execute("EVAL", _COUNTER_SCRIPT, 1, key, limit, ttl) == 1
+    except RedisUnavailable as exc:
+        _logger.warning("Shared AI quota unavailable")
+        raise AIServiceError("AI 配额服务暂不可用，请稍后重试。") from exc
+
+
+def allow_ai_request(endpoint, ip):
+    limiter = SUMMARY_LIMITER if endpoint == "summary" else TRANSLATE_LIMITER
+    if _redis is None:
+        return limiter.allow(ip)
+    ip_key = hashlib.sha256(ip.encode("utf-8")).hexdigest()
+    return _allow_counter(f"buzzing:ai:{endpoint}:{ip_key}", limiter.max_calls, limiter.period)
+
+
+def _reserve_ai_call():
+    now = int(time.time())
+    day, seconds = divmod(now, 86400)
+    key = f"buzzing:ai:calls:{day}"
+    if _redis is None:
+        allowed = _daily_limiter.allow(key, now)
+    else:
+        allowed = _allow_counter(key, AI_DAILY_CALL_LIMIT, 86400 - seconds)
+    if not allowed:
+        raise AIServiceError("今日 AI 调用额度已用完，请明天再试。")
+
+
 def _call_ai_api_stream(prompt, *, system_prompt=TRANSLATION_SYSTEM_PROMPT,
                         max_tokens=4096, model=None):
     """Call the AI API with streaming. Yields text chunks for real-time parsing."""
     if _deepseek_client:
-        for chunk in _call_deepseek_sdk(prompt, system_prompt, max_tokens, model):
-            yield chunk
+        _reserve_ai_call()
+        yield from _call_deepseek_sdk(prompt, system_prompt, max_tokens, model)
         return
 
     if CLAUDE_DEEPSEEK.get("token"):
-        for chunk in _call_deepseek_http(prompt, system_prompt, max_tokens, model):
-            yield chunk
+        _reserve_ai_call()
+        yield from _call_deepseek_http(prompt, system_prompt, max_tokens, model)
         return
 
-    raise RuntimeError("翻译 API 未配置：请设置 DEEPSEEK_API_KEY 或 Claude DeepSeek 配置")
+    raise AIServiceError("尚未配置 AI 服务，请设置 DEEPSEEK_API_KEY。")
 
 
 def _call_deepseek_sdk(prompt, system_prompt, max_tokens, model=None):
@@ -220,14 +302,18 @@ def _call_deepseek_sdk(prompt, system_prompt, max_tokens, model=None):
         temperature=0.1,
         stream=True,
     )
-    for chunk in stream:
-        content = None
-        if chunk.choices:
-            delta = getattr(chunk.choices[0], "delta", None)
-            if delta is not None:
-                content = getattr(delta, "content", "")
-        if content:
-            yield content
+    finished = False
+    with stream:
+        for chunk in stream:
+            if chunk.choices:
+                choice = chunk.choices[0]
+                if choice.delta and choice.delta.content:
+                    yield choice.delta.content
+                if choice.finish_reason:
+                    finished = choice.finish_reason == "stop"
+                    break
+    if not finished:
+        raise RuntimeError("模型响应未完整结束")
 
 
 def _call_deepseek_http(prompt, system_prompt, max_tokens, model=None):
@@ -253,18 +339,27 @@ def _call_deepseek_http(prompt, system_prompt, max_tokens, model=None):
     data_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=data_bytes, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            finished = False
             for raw_line in resp:
                 line = raw_line.decode("utf-8", "replace").strip()
                 if not line or not line.startswith("data:"):
                     continue
                 event_data = line[5:].strip()
                 if event_data == "[DONE]":
+                    finished = True
                     break
                 try:
                     event = json.loads(event_data)
                 except json.JSONDecodeError:
                     continue
+                if event.get("type") == "error":
+                    raise RuntimeError("模型返回错误")
+                if event.get("type") == "message_stop":
+                    finished = True
+                    break
+                if event.get("type") == "message_delta" and (event.get("delta") or {}).get("stop_reason") == "max_tokens":
+                    raise RuntimeError("模型输出达到长度上限")
                 # Anthropic format
                 if event.get("type") == "content_block_delta":
                     text = (event.get("delta") or {}).get("text", "")
@@ -274,10 +369,18 @@ def _call_deepseek_http(prompt, system_prompt, max_tokens, model=None):
                 # OpenAI-compatible format (fallback)
                 choices = event.get("choices") or []
                 if choices:
-                    delta = choices[0].get("delta") or {}
+                    choice = choices[0]
+                    delta = choice.get("delta") or {}
                     text = delta.get("content", "")
                     if text:
                         yield text
+                    if choice.get("finish_reason"):
+                        if choice["finish_reason"] != "stop":
+                            raise RuntimeError("模型响应未完整结束")
+                        finished = True
+                        break
+            if not finished:
+                raise RuntimeError("模型响应未完整结束")
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", "replace")
         detail = " ".join(detail.split())[:500]
@@ -340,6 +443,8 @@ def _translate_batch(jobs, max_tokens=8192):
         result = _parse_translation_json(full_text)
         if isinstance(result, dict) and result:
             return result
+    except AIServiceError:
+        raise
     except Exception as exc:
         print(f"[translate] AI call failed ({len(jobs)} items): {exc}",
               file=sys.stderr)
@@ -421,7 +526,10 @@ def translate_items(items, source_key, event_q=None):
     if not jobs:
         return items
 
-    translations = _run_translation_jobs(jobs)
+    try:
+        translations = _run_translation_jobs(jobs)
+    except AIServiceError:
+        return items
     if translations:
         _apply_translations(jobs, translations, source_key, event_q)
     return items
@@ -438,11 +546,11 @@ def translate_events(items_data, source_key):
     jobs = []
     for item_data in items_data:
         item_id = item_data.get("id", "")
-        title = (item_data.get("title") or "").strip()
+        title = _text_field(item_data, "title", 500)
         if title:
             jobs.append(({"id": item_id}, "title", title))
         if do_summary:
-            summary = (item_data.get("summary") or "").strip()
+            summary = _text_field(item_data, "summary", 1200)
             if summary:
                 jobs.append(({"id": item_id}, "summary", summary))
 
@@ -450,7 +558,11 @@ def translate_events(items_data, source_key):
         yield json.dumps({"type": "done"}, ensure_ascii=False)
         return
 
-    translations = _run_translation_jobs(jobs)
+    try:
+        translations = _run_translation_jobs(jobs)
+    except AIServiceError as exc:
+        yield json.dumps({"type": "error", "message": str(exc)}, ensure_ascii=False)
+        return
 
     for i, (item, field, original) in enumerate(jobs):
         translated = translations.get(str(i), "")
@@ -577,7 +689,30 @@ def _build_summary_data(items):
     return prompt, sources
 
 
-def summary_events(items):
+def _cached_summary(key):
+    if _redis is None:
+        return SUMMARY_CACHE.get(key, time.monotonic())
+    try:
+        data = _redis.execute("GET", key)
+        cached = json.loads(data) if data else None
+        if isinstance(cached, dict) and cached.get("type") == "done" and "meta" in cached:
+            return cached
+    except (RedisUnavailable, ValueError, TypeError):
+        _logger.warning("Could not read shared summary cache")
+    return None
+
+
+def _cache_summary(key, event):
+    if _redis is None:
+        SUMMARY_CACHE.set(key, event, time.monotonic())
+    else:
+        try:
+            _redis.execute("SET", key, json.dumps(event, ensure_ascii=False), "EX", SUMMARY_CACHE_TTL)
+        except RedisUnavailable:
+            _logger.warning("Could not write shared summary cache")
+
+
+def summary_events(items, *, refresh=False):
     """Stream AI-generated daily news summary for the given items."""
     items = select_summary_items(items)
     if not items:
@@ -589,6 +724,14 @@ def summary_events(items):
         yield {"type": "error", "message": "没有可总结的内容"}
         return
 
+    identity = json.dumps([SUMMARY_MODEL, SUMMARY_SYSTEM_PROMPT, prompt, sources], sort_keys=True)
+    key = "buzzing:summary:" + hashlib.sha256(identity.encode("utf-8")).hexdigest()
+    cached = None if refresh else _cached_summary(key)
+    if cached is not None:
+        yield {"type": "start", "meta": cached["meta"]}
+        yield cached
+        return
+
     meta = {
         "generatedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "itemCount": len(items),
@@ -598,21 +741,27 @@ def summary_events(items):
 
     yield {"type": "start", "meta": meta}
 
+    chunks = []
     try:
-        buffer = ""
         for chunk in _call_ai_api_stream(
             prompt,
             system_prompt=SUMMARY_SYSTEM_PROMPT,
             max_tokens=SUMMARY_MAX_TOKENS,
             model=SUMMARY_MODEL,
         ):
-            buffer += chunk
+            chunks.append(chunk)
             yield {"type": "chunk", "text": chunk}
 
+        buffer = "".join(chunks)
         if not buffer.strip():
             yield {"type": "error", "message": "模型没有返回内容，请稍后重试"}
             return
 
-        yield {"type": "done", "text": buffer, "sources": sources, "meta": meta}
-    except Exception as exc:
+        result = {"type": "done", "text": buffer, "sources": sources, "meta": meta}
+        _cache_summary(key, result)
+        yield result
+    except AIServiceError as exc:
         yield {"type": "error", "message": str(exc)}
+    except Exception as exc:
+        _logger.warning("Summary provider failed: %s", type(exc).__name__)
+        yield {"type": "error", "message": "模型响应未完成，请稍后重试。"}

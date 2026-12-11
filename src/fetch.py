@@ -112,10 +112,19 @@ def upscale_image_url(url):
 
 # ── HTTP fetching ──────────────────────────────────────────────────────
 
-def _curl_fetch(url, headers, timeout=18):
-    """Fetch *url* with curl_cffi (Chrome 131 TLS fingerprint, SSRF-safe redirects)."""
+def _curl_fetch(url, headers, timeout=18, *, max_bytes=None):
+    """Fetch with curl_cffi, stopping body transfer at the requested byte limit."""
     import curl_cffi
-    from curl_cffi import CurlFollow
+    from curl_cffi import CurlECode, CurlFollow
+    from curl_cffi.curl import CURL_WRITEFUNC_ERROR
+
+    body = bytearray()
+
+    def collect(chunk):
+        remaining = max_bytes - len(body)
+        body.extend(chunk[:remaining])
+        return CURL_WRITEFUNC_ERROR if len(body) == max_bytes else len(chunk)
+
     try:
         resp = curl_cffi.requests.get(
             url,
@@ -123,14 +132,19 @@ def _curl_fetch(url, headers, timeout=18):
             timeout=timeout,
             impersonate="chrome131",
             allow_redirects=CurlFollow.SAFE,
+            content_callback=collect if max_bytes is not None else None,
         )
         resp.raise_for_status()
-        return resp.content
+        return resp.content if max_bytes is None else bytes(body)
     except curl_cffi.requests.exceptions.Timeout as e:
         raise TimeoutError(str(e)) from e
     except curl_cffi.requests.exceptions.HTTPError as e:
         raise urllib.error.URLError(f"HTTP error: {e}") from e
     except curl_cffi.requests.exceptions.RequestException as e:
+        if (max_bytes is not None and len(body) == max_bytes
+                and e.code == CurlECode.WRITE_ERROR and e.response is not None
+                and 200 <= e.response.status_code < 300):
+            return bytes(body)
         raise urllib.error.URLError(str(e)) from e
 
 
@@ -166,7 +180,7 @@ def fetch_preview_url(url):
     }
     if _CURL_CFFI_AVAILABLE:
         try:
-            raw = _curl_fetch(url, headers, timeout=12)
+            raw = _curl_fetch(url, headers, timeout=12, max_bytes=PREVIEW_MAX_BYTES)
             return raw.decode("utf-8", errors="replace")
         except (urllib.error.URLError, TimeoutError):
             pass
@@ -190,7 +204,7 @@ def fetch_preview_image(url):
     }
     if _CURL_CFFI_AVAILABLE:
         try:
-            raw = _curl_fetch(url, headers, timeout=18)
+            raw = _curl_fetch(url, headers, timeout=12, max_bytes=PREVIEW_MAX_BYTES)
             html_text = raw.decode("utf-8", errors="replace")
             image = extract_og_image(html_text)
             return upscale_image_url(image)

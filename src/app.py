@@ -1,12 +1,10 @@
 """Flask application factory, routes, and feed streaming."""
 
 import json
-import urllib.error
+import os
 import urllib.parse
-import xml.etree.ElementTree as ET
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from queue import Queue
 
 from flask import (
     Flask, Response, abort, redirect, request,
@@ -21,12 +19,12 @@ from src.fetch import preview_payload, preview_image_payload, proxy_wapo_image
 from src.ai import (
     CLAUDE_DEEPSEEK, DEEPSEEK_KEY, DEEPSEEK_BASE_URL, AI_MODEL, SUMMARY_MODEL, _deepseek_client,
     ai_translation_available,
-    SUMMARY_LIMITER, SUMMARY_MAX_ITEMS,
-    TRANSLATE_LIMITER, TRANSLATE_MAX_ITEMS,
+    SUMMARY_MAX_ITEMS, TRANSLATE_MAX_ITEMS, allow_ai_request, AIServiceError,
     translate_events, summary_events,
 )
 
 PREVIEW_LIMITER = RateLimiter(max_calls=30, period=60)
+FEED_TIMEOUT_SECONDS = 50
 
 
 # ── HTTP helpers ───────────────────────────────────────────────────────
@@ -65,6 +63,35 @@ def parse_flask_query():
     return {key: request.args.getlist(key) for key in request.args.keys()}
 
 
+def request_ip():
+    peer = request.remote_addr or ""
+    if os.environ.get("VERCEL") == "1":
+        return client_ip_from_headers({
+            "x-vercel-forwarded-for": request.headers.get("x-vercel-forwarded-for", ""),
+        }, peer)
+    return peer
+
+
+def read_ai_items(max_bytes, max_items):
+    request.max_content_length = max_bytes
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return None, None
+    items = payload.get("items")
+    if not isinstance(items, list) or len(items) > max_items:
+        return payload, None
+    return payload, items
+
+
+def ai_limit_response(endpoint):
+    try:
+        if allow_ai_request(endpoint, request_ip()):
+            return None
+    except AIServiceError as exc:
+        return json_response({"error": str(exc)}, status=503)
+    return json_response({"error": "请求过于频繁，请稍后再试"}, status=429)
+
+
 # ── Feed streaming ─────────────────────────────────────────────────────
 
 def stream_feed(query):
@@ -77,57 +104,33 @@ def stream_feed(query):
         return
 
     errors = []
-    event_q = Queue()
-
-    def process_source(key):
-        try:
-            payload = fetch_source(key)
-            event_q.put(("source", payload))
-        except (
-            urllib.error.URLError, urllib.error.HTTPError,
-            TimeoutError, ET.ParseError,
-            json.JSONDecodeError, RuntimeError,
-        ) as exc:
-            event_q.put(("error", key, str(exc)))
-        except Exception as exc:
-            event_q.put(("error", key, f"unexpected: {exc}"))
-        finally:
-            event_q.put(("complete", key))
-
-    with ThreadPoolExecutor(max_workers=min(5, len(keys))) as pool:
-        for key in keys:
-            pool.submit(process_source, key)
-
-        completed = 0
-        while True:
-            event = event_q.get()
-            kind = event[0]
-            if kind == "source":
-                payload = event[1]
-                yield json.dumps({
-                    "type": "source",
-                    "key": payload["key"],
-                    "label": payload["label"],
-                    "short": payload["short"],
-                    "accent": payload["accent"],
-                    "count": len(payload["items"]),
-                    "items": payload["items"],
-                }, ensure_ascii=False)
-            elif kind == "translate":
-                _, source_key, item_id, field, translated = event
-                yield json.dumps({
-                    "type": "translate",
-                    "source": source_key,
-                    "itemId": item_id,
-                    "field": field,
-                    "translated": translated,
-                }, ensure_ascii=False)
-            elif kind == "error":
-                errors.append({"source": event[1], "message": event[2]})
-            elif kind == "complete":
-                completed += 1
-                if completed >= len(keys):
-                    break
+    pending = set(keys)
+    pool = ThreadPoolExecutor(max_workers=min(5, len(keys)))
+    try:
+        jobs = {pool.submit(fetch_source, key): key for key in keys}
+        for job in as_completed(jobs, timeout=FEED_TIMEOUT_SECONDS):
+            key = jobs[job]
+            pending.remove(key)
+            try:
+                payload = job.result()
+            except Exception as exc:
+                errors.append({"source": key, "message": str(exc)})
+                continue
+            yield json.dumps({
+                "type": "source",
+                "key": payload["key"],
+                "label": payload["label"],
+                "short": payload["short"],
+                "accent": payload["accent"],
+                "count": len(payload["items"]),
+                "items": payload["items"],
+                "fetchedAt": payload.get("fetchedAt"),
+                "stale": payload.get("stale", False),
+            }, ensure_ascii=False)
+    except TimeoutError:
+        errors.extend({"source": key, "message": "来源更新超时"} for key in keys if key in pending)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
     yield json.dumps({
         "type": "done",
@@ -140,6 +143,10 @@ def stream_feed(query):
 
 def create_flask_app():
     flask_app = Flask(__name__, static_folder=None)
+
+    @flask_app.errorhandler(413)
+    def request_too_large(_error):
+        return json_response({"error": "请求内容过大"}, status=413)
 
     @flask_app.before_request
     def handle_api_preflight():
@@ -193,16 +200,14 @@ def create_flask_app():
 
     @flask_app.get("/api/preview")
     def flask_preview():
-        ip = client_ip_from_headers(request.headers, request.remote_addr or "")
-        if not PREVIEW_LIMITER.allow(ip):
+        if not PREVIEW_LIMITER.allow(request_ip()):
             return json_response({"error": "请求过于频繁，请稍后再试"}, status=429)
         payload, status = preview_payload(request.args.get("url", ""))
         return json_response(payload, status=status)
 
     @flask_app.get("/api/preview-image")
     def flask_preview_image():
-        ip = client_ip_from_headers(request.headers, request.remote_addr or "")
-        if not PREVIEW_LIMITER.allow(ip):
+        if not PREVIEW_LIMITER.allow(request_ip()):
             return json_response({"error": "请求过于频繁，请稍后再试"}, status=429)
         payload, status = preview_image_payload(request.args.get("url", ""))
         return json_response(payload, status=status)
@@ -230,23 +235,16 @@ def create_flask_app():
 
     @flask_app.post("/api/summary")
     def flask_summary():
-        if (request.content_length or 0) > 2_000_000:
-            return json_response({"error": "request too large"}, status=413)
+        payload, items = read_ai_items(2_000_000, SUMMARY_MAX_ITEMS)
+        if items is None:
+            return json_response({"error": "新闻列表无效或条目过多"}, status=400)
+        if (limited := ai_limit_response("summary")) is not None:
+            return limited
 
-        ip = client_ip_from_headers(request.headers, request.remote_addr or "")
-        if not SUMMARY_LIMITER.allow(ip):
-            return json_response({"error": "请求过于频繁，请稍后再试"}, status=429)
-
-        payload = request.get_json(silent=True) or {}
-        items = payload.get("items", [])
-        if not isinstance(items, list):
-            return json_response({"error": "Invalid items"}, status=400)
-        if len(items) > SUMMARY_MAX_ITEMS:
-            return json_response({"error": "items 过多"}, status=400)
+        refresh = payload.get("refresh") is True
 
         def generate():
-            clean_items = [item for item in items if isinstance(item, dict)]
-            for event in summary_events(clean_items):
+            for event in summary_events(items, refresh=refresh):
                 yield json.dumps(event, ensure_ascii=False) + "\n"
 
         return Response(
@@ -257,22 +255,14 @@ def create_flask_app():
 
     @flask_app.post("/api/translate")
     def flask_translate():
-        if (request.content_length or 0) > 500_000:
-            return json_response({"error": "request too large"}, status=413)
-
-        ip = client_ip_from_headers(request.headers, request.remote_addr or "")
-        if not TRANSLATE_LIMITER.allow(ip):
-            return json_response({"error": "请求过于频繁，请稍后再试"}, status=429)
-
-        payload = request.get_json(silent=True) or {}
+        payload, items = read_ai_items(500_000, TRANSLATE_MAX_ITEMS)
+        if items is None:
+            return json_response({"error": "新闻列表无效或条目过多"}, status=400)
         source_key = payload.get("source", "")
-        items = payload.get("items", [])
-        if source_key not in SOURCES:
+        if not isinstance(source_key, str) or source_key not in SOURCES:
             return json_response({"error": "unknown source"}, status=400)
-        if not isinstance(items, list):
-            return json_response({"error": "invalid items"}, status=400)
-        if len(items) > TRANSLATE_MAX_ITEMS:
-            return json_response({"error": "too many items"}, status=400)
+        if (limited := ai_limit_response("translate")) is not None:
+            return limited
 
         clean_items = [item for item in items if isinstance(item, dict)]
 

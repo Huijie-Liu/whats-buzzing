@@ -17,6 +17,8 @@ python server.py
 
 ```bash
 . .venv/bin/activate
+pip install -r requirements-dev.txt
+python -m playwright install chromium
 python -m unittest discover -s tests
 ```
 
@@ -41,6 +43,10 @@ DEEPSEEK_SUMMARY_MODEL=deepseek-flash
   `pro` 模型，会被自动替换为 flash，避免误用高成本模型。
 - 可选：读取 `~/.claude/settings.local.json` 中的 `ANTHROPIC_BASE_URL` /
   `ANTHROPIC_AUTH_TOKEN`（指向 DeepSeek 的兼容端点）作为备用配置。
+
+在 Vercel 配置 `UPSTASH_REDIS_REST_URL` 和 `UPSTASH_REDIS_REST_TOKEN` 后，各实例共享按 IP 的 AI 请求限流、每日模型调用次数和 3 小时简报缓存。相同新闻内容的简报会复用结果，点击「重新生成」计入一次新的模型调用。两项 Redis 配置都留空时，各进程独立计数与缓存。
+
+`AI_DAILY_CALL_LIMIT` 默认每天 300 次模型调用，于 UTC 00:00 重置。翻译批次重试也计入，命中缓存时不调用模型。
 
 `public/` 中的文件会作为静态资源发布，后端接口由 Flask app 提供：
 

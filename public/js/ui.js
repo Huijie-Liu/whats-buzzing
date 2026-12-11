@@ -2,12 +2,12 @@
 // ui.js — DOM rendering, keyboard navigation, modals & interaction
 // =========================================================================
 
-import { $, $$, toText, formatRelativeTime, isLiveTitle, escapeHtml } from './utils.js';
+import { $, $$, toText, formatRelativeTime, isLiveTitle, escapeHtml, httpUrl } from './utils.js';
 import {
   state, SOURCES, SOURCE_GROUPS,
   activeGroupSources, sourceCount, setActiveGroup,
   findItemById, markRead,
-  groupColumns, displayedItems,
+  groupColumns,
   shouldTranslateSource,
   groupScrollState,
 } from './core.js';
@@ -17,7 +17,6 @@ import {
   setFeedStateHandler,
   summaryState,
   startSummaryFetch,
-  regenerateSummary,
   setSummaryRefreshHandler,
   translateVisible,
 } from './api.js';
@@ -31,7 +30,6 @@ function cacheElements() {
   els = {
     categoryTabs:  $("#categoryTabs"),
     feed:           $("#feed"),
-    error:          $("#errorBox"),
     theme:          $("#themeButton"),
     helpButton:     $("#helpButton"),
     template:       $("#articleTemplate"),
@@ -42,6 +40,14 @@ function cacheElements() {
     searchInput:    $("#searchInput"),
     searchCount:    $("#searchCount"),
     searchClose:    $("#searchClose"),
+    refresh:        $("#refreshButton"),
+    sourceNav:      $("#sourceNav"),
+    feedStatus:     $("#feedStatus"),
+    errorBox:       $("#errorBox"),
+    feedError:      $("#feedError"),
+    retryFeed:      $("#retryFeed"),
+    searchEmpty:    $("#searchEmpty"),
+    clearSearch:    $("#clearSearch"),
   };
 }
 
@@ -77,7 +83,9 @@ export function setTheme(theme) {
   state.theme = theme === "dark" ? "dark" : "light";
   localStorage.setItem("themeMode", state.theme);
   document.body.classList.toggle("theme-dark", state.theme === "dark");
+  $('meta[name="theme-color"]').content = state.theme === "dark" ? "#13161a" : "#fcfbf8";
   syncThemeButton(els.theme);
+  syncThemeButton(summaryState.modal?.querySelector(".summary-theme"));
 }
 
 /** Update a theme toggle button's icon/label to reflect the current theme. */
@@ -96,19 +104,24 @@ function syncThemeButton(btn) {
 // =========================================================================
 
 function renderCategoryTabs() {
-  els.categoryTabs.replaceChildren();
-  SOURCE_GROUPS.forEach((group) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "category-tab";
-    btn.classList.toggle("active", state.activeGroup === group.key);
-    btn.innerHTML = `<span>${group.label}</span>`;
-    btn.addEventListener("click", () => {
-      if (state.activeGroup === group.key) return;
-      switchGroupWithState(group.key);
-    });
-    els.categoryTabs.append(btn);
-  });
+  if (!els.categoryTabs.childElementCount) {
+    for (const group of SOURCE_GROUPS) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "category-tab";
+      button.dataset.group = group.key;
+      button.textContent = group.label;
+      button.addEventListener("click", () => {
+        if (state.activeGroup !== group.key) switchGroupWithState(group.key);
+      });
+      els.categoryTabs.append(button);
+    }
+  }
+  for (const button of els.categoryTabs.children) {
+    const active = button.dataset.group === state.activeGroup;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", active);
+  }
 }
 
 // =========================================================================
@@ -117,8 +130,11 @@ function renderCategoryTabs() {
 
 function renderArticle(item) {
   const node   = els.template.content.firstElementChild.cloneNode(true);
-  const mainUrl   = item.url || item.discussionUrl || "#";
-  const hasImage  = state.withImages && Boolean(item.image);
+  const articleUrl = httpUrl(item.url);
+  const discussionUrl = httpUrl(item.discussionUrl);
+  const mainUrl = articleUrl || discussionUrl;
+  const imageUrl = httpUrl(item.image);
+  const hasImage = state.withImages && Boolean(imageUrl);
   const sourceKey = item.source || "";
 
   node.dataset.itemId = item.id || "";
@@ -131,9 +147,11 @@ function renderArticle(item) {
   const media = node.querySelector(".media");
   const img   = node.querySelector("img");
   if (hasImage) {
-    media.href = mainUrl;
+    if (mainUrl) media.href = mainUrl;
+    media.tabIndex = -1;
+    media.setAttribute("aria-label", item.title || "打开文章");
     media.addEventListener("click", () => tryMarkRead(item, node));
-    img.src = item.image;
+    img.src = imageUrl;
     img.onerror = () => {
       media.remove();
       node.classList.remove("has-image");
@@ -141,8 +159,8 @@ function renderArticle(item) {
   } else {
     media.remove();
     // Lazy-load og:image for items without a feed image but with a real article URL.
-    if (item.url && item.url.startsWith("http") && !item.url.includes("news.google.com")) {
-      scheduleLazyImage(node, item.url);
+    if (state.withImages && articleUrl && new URL(articleUrl).hostname !== "news.google.com") {
+      scheduleLazyImage(node, articleUrl);
     }
   }
 
@@ -153,7 +171,7 @@ function renderArticle(item) {
 
   // --- Title ---
   const title = node.querySelector(".title");
-  title.href = mainUrl;
+  if (mainUrl) title.href = mainUrl;
   title.textContent = toText(item.title || item.summary || "Untitled");
   // Show original (pre-translation) text on hover for transparency
   if (item.titleOriginal && item.titleOriginal !== item.title) {
@@ -187,12 +205,12 @@ function renderArticle(item) {
   node.querySelector(".expand-toggle")?.remove();
 
   // --- Source-specific features ---
-  buildSourceFeatures(node, item, sourceKey, mainUrl, links);
+  buildSourceFeatures(node, item, sourceKey, links);
 
   // --- Discussion link ---
   const discussion = node.querySelector(".discussion");
-  if (item.discussionUrl?.startsWith("http") && item.discussionUrl !== mainUrl && sourceKey !== "hn") {
-    discussion.href = item.discussionUrl;
+  if (discussionUrl && discussionUrl !== mainUrl && sourceKey !== "hn") {
+    discussion.href = discussionUrl;
     discussion.addEventListener("click", () => tryMarkRead(item, node));
   } else {
     discussion.remove();
@@ -281,7 +299,7 @@ const SOURCE_FEATURES = {
 
     const score    = Number.isFinite(Number(item.score))    ? Number(item.score)    : null;
     const comments = Number.isFinite(Number(item.comments)) ? Number(item.comments) : null;
-    const discUrl  = item.discussionUrl || item.url || "#";
+    const discUrl  = httpUrl(item.discussionUrl) || httpUrl(item.url);
 
     if (score !== null) {
       const pts = document.createElement("span");
@@ -289,7 +307,7 @@ const SOURCE_FEATURES = {
       pts.textContent = `▲ ${score}`;
       badgeGroup.appendChild(pts);
     }
-    if (comments !== null) {
+    if (comments !== null && discUrl) {
       const comm = document.createElement("a");
       comm.className = "stat-badge comments";
       comm.href = discUrl;
@@ -336,11 +354,12 @@ const SOURCE_FEATURES = {
   google_zh(item, node, links) {
     const publisher = (item.summary || "").trim();
     if (publisher && publisher.length < 40) {
-      const badge = document.createElement(item.publisherUrl ? "a" : "span");
+      const publisherUrl = httpUrl(item.publisherUrl);
+      const badge = document.createElement(publisherUrl ? "a" : "span");
       badge.className = "publisher-badge";
       badge.textContent = publisher;
-      if (item.publisherUrl) {
-        badge.href = item.publisherUrl;
+      if (publisherUrl) {
+        badge.href = publisherUrl;
         badge.target = "_blank";
         badge.rel = "noreferrer";
       }
@@ -371,16 +390,19 @@ function buildHupuFeatures(item, node, links) {
     statsEl.appendChild(lights);
   }
   if (comments !== null) {
-    const comm = document.createElement("a");
+    const url = httpUrl(item.url);
+    const comm = document.createElement(url ? "a" : "span");
     comm.className = "stat-badge replies";
-    comm.href = item.url || "#";
-    comm.target = "_blank";
-    comm.rel = "noreferrer";
+    if (url) {
+      comm.href = url;
+      comm.target = "_blank";
+      comm.rel = "noreferrer";
+      comm.addEventListener("click", () => tryMarkRead(item, node));
+    }
     const replyStr = comments >= 10000
       ? `${(comments / 10000).toFixed(1)} 万回复`
       : `${comments} 回复`;
     comm.textContent = `💬 ${replyStr}`;
-    comm.addEventListener("click", () => tryMarkRead(item, node));
     statsEl.appendChild(comm);
   }
 
@@ -389,7 +411,7 @@ function buildHupuFeatures(item, node, links) {
   }
 }
 
-function buildSourceFeatures(node, item, sourceKey, mainUrl, links) {
+function buildSourceFeatures(node, item, sourceKey, links) {
   const builder = SOURCE_FEATURES[sourceKey];
   if (builder) builder(item, node, links);
 }
@@ -458,13 +480,13 @@ async function loadLazyImage(node, articleUrl) {
   }
   try {
     const resp = await fetch(`/api/preview-image?url=${encodeURIComponent(articleUrl)}`);
-    if (!resp.ok) { lazyImageCacheSet(articleUrl, null); return; }
+    if (!resp.ok) return;
     const data = await resp.json();
-    const img = data.image || "";
+    const img = httpUrl(data.image);
     lazyImageCacheSet(articleUrl, img || null);
-    if (img) applyLazyImage(node, img);
+    if (img && node.isConnected) applyLazyImage(node, img);
   } catch {
-    lazyImageCacheSet(articleUrl, null);
+    // Allow another attempt when the card is next rendered.
   }
 }
 
@@ -475,8 +497,10 @@ function applyLazyImage(node, imageUrl) {
     media.className = "media";
     media.target = "_blank";
     media.rel = "noreferrer";
+    media.tabIndex = -1;
     const titleLink = node.querySelector(".title[href]");
-    media.href = titleLink?.href || "#";
+    if (titleLink) media.href = titleLink.href;
+    media.setAttribute("aria-label", titleLink?.textContent || "打开文章");
     media.addEventListener("click", () => {
       const item = findItemById(node.dataset.itemId);
       if (item) tryMarkRead(item, node);
@@ -488,9 +512,10 @@ function applyLazyImage(node, imageUrl) {
   if (!img) {
     img = document.createElement("img");
     img.loading = "lazy";
+    img.decoding = "async";
+    img.alt = "";
     media.appendChild(img);
   }
-  const item = findItemById(node.dataset.itemId);
   img.src = imageUrl;
   img.onerror = () => {
     media.remove();
@@ -543,7 +568,7 @@ function flushTranslationQueue() {
   translationFlushId = null;
   for (const [sourceKey, items] of translationQueue) {
     translationQueue.delete(sourceKey);
-    translateVisible(sourceKey, items);
+    translateVisible(sourceKey, items.filter((item) => state.items.includes(item)));
   }
 }
 
@@ -567,11 +592,29 @@ function observeCardsForTranslation() {
 function renderColumnBody(column) {
   const frag = document.createDocumentFragment();
   column.items.forEach((item) => frag.append(renderArticle(item)));
+  if (column.items.length) return frag;
+
+  if (state.pendingSources.has(column.source) && !state.sourceCounts.has(column.source)) {
+    for (let i = 0; i < 3; i++) {
+      const skeleton = document.createElement("div");
+      skeleton.className = "story-skeleton";
+      skeleton.setAttribute("aria-hidden", "true");
+      skeleton.innerHTML = '<div class="skeleton-line w70 h18"></div><div class="skeleton-line w90"></div><div class="skeleton-line w40"></div>';
+      frag.append(skeleton);
+    }
+  } else {
+    const empty = document.createElement("p");
+    empty.className = "column-empty";
+    const unavailable = state.sourceErrors.has(column.source)
+      || (state.feedError && !state.sourceCounts.has(column.source));
+    empty.textContent = unavailable ? "暂时无法加载此来源" : "暂无文章";
+    frag.append(empty);
+  }
   return frag;
 }
 
 /** Build a column's masthead: brand tile + name/tagline + item count. */
-function buildColumnHead(meta, count) {
+function buildColumnHead(meta) {
   const head = document.createElement("div");
   head.className = "column-head";
 
@@ -580,10 +623,11 @@ function buildColumnHead(meta, count) {
   mark.textContent = meta.mark || (meta.label || "?").slice(0, 1);
   mark.setAttribute("aria-hidden", "true");
 
-  const heading = document.createElement("span");
+  const heading = document.createElement("div");
   heading.className = "column-heading";
 
-  const name = document.createElement("span");
+  const name = document.createElement("h2");
+  name.id = "heading-" + meta.source;
   name.className = "column-name";
   name.textContent = meta.label || "";
   heading.append(name);
@@ -595,88 +639,83 @@ function buildColumnHead(meta, count) {
     heading.append(tagline);
   }
 
-  const countEl = document.createElement("b");
+  const countEl = document.createElement("span");
   countEl.className = "column-count";
-  countEl.textContent = count;
 
-  head.append(mark, heading, countEl);
+  const time = document.createElement("time");
+  time.className = "column-update";
+  const stats = document.createElement("div");
+  stats.className = "column-metrics";
+  stats.append(countEl, time);
+  head.append(mark, heading, stats);
   return head;
 }
 
 /** Build an empty column shell (masthead + scrollable card list). */
-function buildColumnElement(meta, count) {
+function buildColumnElement(meta) {
   const columnEl = document.createElement("section");
   columnEl.className = "column";
-  columnEl.dataset.source = meta.key;
+  columnEl.dataset.source = meta.source;
+  columnEl.id = "source-" + meta.source;
+  columnEl.setAttribute("aria-labelledby", "heading-" + meta.source);
   if (meta.persona) columnEl.dataset.persona = meta.persona;
   columnEl.style.setProperty("--accent", meta.accent || "#191b1f");
 
   const list = document.createElement("div");
   list.className = "column-list";
 
-  columnEl.append(buildColumnHead(meta, count), list);
-  return { columnEl, list };
+  list.tabIndex = 0;
+  list.setAttribute("aria-label", meta.label + "文章");
+  columnEl.append(buildColumnHead(meta), list);
+  updateColumnStatus(columnEl);
+  list.append(renderColumnBody(meta));
+  return columnEl;
 }
 
-function renderSkeletonColumns() {
-  const sources = activeGroupSources();
-  const frag = document.createDocumentFragment();
+function updateColumnStatus(column) {
+  const key = column.dataset.source;
+  const known = state.sourceCounts.has(key);
+  const update = state.sourceUpdates.get(key);
+  const stale = update?.stale || state.sourceErrors.has(key);
+  const count = column.querySelector(".column-count");
+  const time = column.querySelector(".column-update");
 
-  sources.forEach((source) => {
-    const { columnEl, list } = buildColumnElement(source, "-");
-    for (let i = 0; i < 5; i++) {
-      const sk = document.createElement("div");
-      sk.className = "story-skeleton";
-      sk.innerHTML = '<div class="skeleton-line w70 h18"></div><div class="skeleton-line w90"></div><div class="skeleton-line w40"></div>';
-      list.appendChild(sk);
-    }
-    frag.append(columnEl);
-  });
-
-  return frag;
+  count.hidden = !known;
+  if (known) {
+    count.textContent = sourceCount(key);
+    count.setAttribute("aria-label", count.textContent + " 篇文章");
+  }
+  time.hidden = !update?.fetchedAt;
+  if (update?.fetchedAt) {
+    time.dateTime = update.fetchedAt;
+    time.textContent = (stale ? "缓存 · " : "") + formatRelativeTime(update.fetchedAt);
+    time.title = "来源更新于 " + new Date(update.fetchedAt).toLocaleString("zh-CN");
+  }
+  column.classList.toggle("column-stale", Boolean(stale && known));
 }
 
 function renderColumns() {
-  els.feed.replaceChildren();
-
-  // Show skeleton while loading with no data to display
-  if (state.loading && !state.items.length) {
-    els.feed.append(renderSkeletonColumns());
-    return;
-  }
-
-  const columns = groupColumns();
-  if (!columns.length) return;
-
-  const frag = document.createDocumentFragment();
-
-  columns.forEach((col) => {
-    const { columnEl, list } = buildColumnElement({
-      key: col.source,
-      label: col.label,
-      accent: col.accent,
-      persona: col.persona,
-      mark: col.mark,
-      tagline: col.tagline,
-    }, sourceCount(col.source));
-
-    list.append(renderColumnBody(col));
-    frag.append(columnEl);
-  });
-
-  els.feed.append(frag);
-  restoreSelection();
+  lazyImageObserver?.disconnect();
+  els.feed.replaceChildren(...groupColumns().map(buildColumnElement));
 }
 
-function renderErrors(errors = []) {
-  if (!errors.length) {
-    els.error.hidden = true;
-    els.error.textContent = "";
-    return;
+function renderFeedStatus() {
+  const names = [...state.sourceErrors].map((key) =>
+    SOURCES.find((source) => source.key === key)?.label || key);
+  const message = state.feedError
+    ? state.items.length ? "更新中断，已保留当前文章。" : "新闻加载失败，请重试。"
+    : names.length ? "暂时无法更新：" + names.join("、") : "";
+  els.errorBox.hidden = state.loading || !message;
+  if (!els.errorBox.hidden) els.feedError.textContent = message;
+
+  els.refresh.classList.toggle("is-refreshing", state.loading);
+  els.feed.setAttribute("aria-busy", state.loading);
+  els.feedStatus.hidden = !state.loading;
+  if (state.loading) {
+    const complete = SOURCES.length - state.pendingSources.size;
+    els.feedStatus.textContent = `更新中 ${complete}/${SOURCES.length}`;
   }
-  const names = errors.map((e) => SOURCES.find((s) => s.key === e.source)?.label || e.source);
-  els.error.hidden = false;
-  els.error.textContent = `部分来源暂时不可用：${names.join("、")}`;
+  updateLastUpdatedDisplay();
 }
 
 // =========================================================================
@@ -687,25 +726,22 @@ function renderErrors(errors = []) {
  *  Called when a source event arrives so only that column's cards are
  *  (re)rendered — the rest of the DOM (and scroll positions) are left
  *  untouched. */
-function updateColumn(sourceKey) {
-  const col = groupColumns().find((c) => c.source === sourceKey);
-  if (!col) return;
+function updateColumn(col, changed = true) {
+  const column = document.getElementById("source-" + col.source);
+  if (!column) return;
+  updateColumnStatus(column);
+  if (!changed) return;
 
-  const columnEl = els.feed.querySelector(`.column[data-source="${sourceKey}"]`);
-  if (!columnEl) {
-    render();
-    return;
+  const list = column.querySelector(".column-list");
+  const top = list.scrollTop;
+  const focused = list.contains(document.activeElement) ? document.activeElement.closest(".story") : null;
+  for (const card of cardsIn(column)) lazyImageObserver?.unobserve(card);
+  list.replaceChildren(renderColumnBody(col));
+  list.scrollTop = top;
+  if (focused) {
+    const card = cardsIn(column).find((node) => node.dataset.itemId === focused.dataset.itemId);
+    (card?.querySelector(".title[href]") || list).focus({ preventScroll: true });
   }
-
-  const countEl = columnEl.querySelector(".column-count");
-  if (countEl) countEl.textContent = sourceCount(col.source);
-
-  const list = columnEl.querySelector(".column-list");
-  if (list) list.replaceChildren(renderColumnBody(col));
-
-  addExpandButtons();
-  restoreSelection();
-  observeCardsForTranslation();
 }
 
 // =========================================================================
@@ -724,8 +760,10 @@ function addExpandButtons() {
       btn.className = "expand-toggle";
       btn.type = "button";
       btn.textContent = "展开";
+      btn.setAttribute("aria-expanded", "false");
       btn.addEventListener("click", () => {
         const expanded = story.classList.toggle("expanded");
+        btn.setAttribute("aria-expanded", expanded);
         btn.textContent = expanded ? "收起" : "展开";
       });
 
@@ -765,11 +803,9 @@ function flushTranslationUpdates() {
   for (const { itemId, field } of updates) {
     updateItemTranslation(itemId, field);
   }
+  if (state.searchQuery) applySearchFilter();
+  addExpandButtons();
 }
-
-/** Guard set — prevents double-fade on the same element while a transition is
- *  already in progress (e.g. title + summary arriving in the same batch). */
-const _translatingEls = new Set();
 
 function updateItemTranslation(itemId, field) {
   const node = feedCards().find((n) => n.dataset.itemId === itemId);
@@ -777,37 +813,13 @@ function updateItemTranslation(itemId, field) {
   const item = findItemById(itemId);
   if (!item) return;
 
-  if (field === "title") {
-    const titleEl = node.querySelector(".title");
-    if (!titleEl || _translatingEls.has(titleEl)) return;
-    _translatingEls.add(titleEl);
-    titleEl.classList.add("translating");
-    titleEl.addEventListener("transitionend", () => {
-      const badge = titleEl.querySelector(".live-badge");
-      titleEl.textContent = toText(item.title || "");
-      if (badge) titleEl.appendChild(badge);
-      if (item.titleOriginal && item.titleOriginal !== item.title) {
-        titleEl.title = item.titleOriginal;
-      }
-      titleEl.classList.remove("translating");
-      _translatingEls.delete(titleEl);
-    }, { once: true });
-  } else if (field === "summary") {
-    const summaryEl = node.querySelector(".summary");
-    if (!summaryEl || _translatingEls.has(summaryEl)) return;
-    _translatingEls.add(summaryEl);
-    summaryEl.classList.add("translating");
-    summaryEl.addEventListener("transitionend", () => {
-      const summaryText = item.summary || "";
-      summaryEl.textContent = toText(summaryText);
-      summaryEl.hidden = !summaryText;
-      if (item.summaryOriginal && item.summaryOriginal !== item.summary) {
-        summaryEl.title = item.summaryOriginal;
-      }
-      summaryEl.classList.remove("translating");
-      _translatingEls.delete(summaryEl);
-    }, { once: true });
-  }
+  const element = node.querySelector("." + field);
+  if (!element) return;
+  const live = element.querySelector(".live-badge");
+  element.textContent = toText(item[field]);
+  if (live) element.append(live);
+  if (field === "summary") element.hidden = !item.summary;
+  if (item[field + "Original"]) element.title = item[field + "Original"];
 }
 
 // =========================================================================
@@ -817,9 +829,56 @@ function updateItemTranslation(itemId, field) {
 export function render() {
   renderCategoryTabs();
   renderColumns();
+  renderSourceNav();
+  refreshColumns();
+}
+
+function refreshColumns() {
+  applySearchFilter();
   addExpandButtons();
   observeCardsForTranslation();
-  if (!els.searchBar?.hidden) applySearchFilter();
+}
+
+function scrollBehavior() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+}
+
+function renderSourceNav() {
+  els.sourceNav.replaceChildren(...activeGroupSources().map((source) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "source-link";
+    button.dataset.source = source.key;
+    button.textContent = source.label;
+    button.style.setProperty("--source-accent", source.accent);
+    button.setAttribute("aria-controls", "source-" + source.key);
+    button.addEventListener("click", () => {
+      const column = document.getElementById("source-" + source.key);
+      column.querySelector(".column-list").focus({ preventScroll: true });
+      column.scrollIntoView({ inline: "start", block: "nearest", behavior: scrollBehavior() });
+      clearSelection();
+      syncSourceNav(source.key);
+    });
+    return button;
+  }));
+}
+
+function syncSourceNav(preferredSource) {
+  const bounds = els.feed.getBoundingClientRect();
+  const columns = columnEls().filter((column) => !column.classList.contains("hidden-by-search"));
+  const front = columns.find((column) => {
+    const rect = column.getBoundingClientRect();
+    const center = (rect.left + rect.right) / 2;
+    return center >= bounds.left && center <= bounds.right;
+  });
+  const focused = document.activeElement?.closest(".column");
+  const active = preferredSource || (columns.includes(focused) && columnInView(focused) ? focused : front)?.dataset.source;
+  for (const button of els.sourceNav.children) {
+    const key = button.dataset.source;
+    button.hidden = document.getElementById("source-" + key).classList.contains("hidden-by-search");
+    if (key === active) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
+  }
 }
 
 // =========================================================================
@@ -832,25 +891,25 @@ function initScrollTop() {
   btn.type = "button";
   btn.innerHTML = "&#8593;";
   btn.setAttribute("aria-label", "回到顶部");
+  btn.tabIndex = -1;
   btn.addEventListener("click", () => {
-    $$(".column-list").forEach((list) => list.scrollTo({ top: 0, behavior: "smooth" }));
+    $$(".column-list").forEach((list) => list.scrollTo({ top: 0, behavior: scrollBehavior() }));
   });
   document.body.appendChild(btn);
 
   els.feed.addEventListener("scroll", () => {
     const scrolled = $$(".column-list").some((list) => list.scrollTop > 600);
     btn.classList.toggle("visible", scrolled);
+    btn.tabIndex = scrolled ? 0 : -1;
   }, { capture: true, passive: true });
+  els.feed.addEventListener("scroll", () => syncSourceNav(), { passive: true });
+  els.feed.addEventListener("focusin", () => syncSourceNav());
+  window.addEventListener("resize", () => syncSourceNav());
 }
 
 // =========================================================================
 // Scroll helpers
 // =========================================================================
-
-function resetFeedScroll() {
-  els.feed.scrollLeft = 0;
-  $$(".column-list").forEach((list) => { list.scrollTop = 0; });
-}
 
 // ---- Category scroll state preservation --------------------------------
 
@@ -871,28 +930,22 @@ function saveGroupScrollState() {
 function restoreGroupScrollState() {
   const saved = groupScrollState.get(state.activeGroup);
   if (!saved) return;
-  requestAnimationFrame(() => {
-    els.feed.scrollLeft = saved.feedLeft || 0;
-    if (saved.colTops) {
-      $$(".column-list").forEach((list) => {
-        const col = list.closest(".column");
-        if (col?.dataset.source && saved.colTops[col.dataset.source] != null) {
-          list.scrollTop = saved.colTops[col.dataset.source];
-        }
-      });
-    }
-    if (saved.selectedId) {
-      vim.selectedId = saved.selectedId;
-      restoreSelection();
-    }
-  });
+  els.feed.scrollLeft = saved.feedLeft;
+  for (const column of columnEls()) {
+    column.querySelector(".column-list").scrollTop = saved.colTops[column.dataset.source] || 0;
+  }
+  vim.selectedId = saved.selectedId;
+  restoreSelection();
 }
 
 function switchGroupWithState(groupKey) {
   saveGroupScrollState();
   setActiveGroup(groupKey);
+  vim.selectedId = null;
   render();
+  els.feed.scrollLeft = 0;
   restoreGroupScrollState();
+  syncSourceNav();
 }
 
 // =========================================================================
@@ -911,7 +964,7 @@ function trapFocus(e) {
   if (!f.length) return;
   const first = f[0];
   const last  = f[f.length - 1];
-  if (e.shiftKey && document.activeElement === first) {
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === overlay)) {
     e.preventDefault();
     last.focus();
   } else if (!e.shiftKey && document.activeElement === last) {
@@ -921,17 +974,19 @@ function trapFocus(e) {
 }
 
 function mountOverlay(overlay) {
-  focusStack.push(document.activeElement);
+  const background = [...document.querySelectorAll("body > header, body > main, .search-bar, .scroll-top")]
+    .filter((element) => !element.inert);
+  focusStack.push({ previous: document.activeElement, background });
+  background.forEach((element) => { element.inert = true; });
   overlay.tabIndex = -1;
   overlay.addEventListener("keydown", trapFocus);
 }
 
 function unmountOverlay(overlay) {
   overlay.removeEventListener("keydown", trapFocus);
-  const prev = focusStack.pop();
-  if (prev && typeof prev.focus === "function") {
-    try { prev.focus(); } catch { /* ignore */ }
-  }
+  const { previous, background } = focusStack.pop();
+  background.forEach((element) => { element.inert = false; });
+  previous?.focus({ preventScroll: true });
 }
 
 function dismissSummaryModal() {
@@ -939,6 +994,8 @@ function dismissSummaryModal() {
     unmountOverlay(summaryState.modal);
     summaryState.modal.remove();
     summaryState.modal = null;
+    summaryState.waiting = false;
+    updateSummaryButton();
   }
 }
 
@@ -966,17 +1023,18 @@ function buildSummaryMeta() {
 
 function buildSummaryBody() {
   if (summaryState.error) {
-    return `<div class="summary-text summary-error">${escapeHtml(summaryState.error)}</div>`;
+    return `<p class="summary-text summary-error" role="status">${escapeHtml(summaryState.error)}</p>`;
   }
-  if (summaryState.loading) {
+  if (summaryState.loading || summaryState.waiting) {
     const meta = summaryState.meta;
-    const hint = meta
-      ? `<div class="summary-meta">正在汇总 ${meta.itemCount || "…"} 条新闻 · ${meta.sourceCount || "…"} 个来源…</div>`
-      : "";
-    const partial = summaryState.text || "";
+    const status = summaryState.waiting ? "新闻正在更新，结束后开始生成简报。"
+      : meta ? "正在汇总 " + meta.itemCount + " 条新闻 · " + meta.sourceCount + " 个来源"
+        : "正在生成简报…";
+    const hint = `<p class="summary-meta">${escapeHtml(status)}</p>`;
+    const partial = summaryState.draft;
     return partial
-      ? `${hint}<div class="summary-text streaming">${escapeHtml(partial).replace(/\n/g, '<br>')}<span class="summary-cursor">|</span></div>`
-      : `${hint}<div class="summary-skeleton">
+      ? `${hint}<div class="summary-text streaming">${escapeHtml(partial)}<span class="summary-cursor" aria-hidden="true">|</span></div>`
+      : `${hint}<div class="summary-skeleton" aria-hidden="true">
            <div class="summary-sk-line"></div>
            <div class="summary-sk-line short"></div>
            <div class="summary-sk-line"></div>
@@ -988,7 +1046,7 @@ function buildSummaryBody() {
     const { toc, html } = parseSummary(summaryState.text);
     const nav = toc.length > 1
       ? `<nav class="summary-toc" aria-label="板块导航">${toc.map((s) =>
-          `<button class="toc-chip" type="button" data-target="${s.id}">${s.label}</button>`
+          `<button class="toc-chip" type="button" data-target="${s.id}">${escapeHtml(s.label)}</button>`
         ).join("")}</nav>`
       : "";
     return `${buildSummaryMeta()}${nav}<div class="summary-text">${html}</div>
@@ -997,48 +1055,42 @@ function buildSummaryBody() {
   return '<div class="summary-text">当前没有可总结的内容。</div>';
 }
 
-// Parse the streamed markdown-ish text into section blocks.
-// Returns { toc: [{id,label}], html: string }.
+function formatSummaryInline(text) {
+  return text.split(/(\*\*[^*]+\*\*|(?:\[\d+\])+)/g).map((part) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return `<strong>${escapeHtml(part.slice(2, -2))}</strong>`;
+    }
+    if (!/^(?:\[\d+\])+$/.test(part)) return escapeHtml(part);
+
+    const links = [...part.matchAll(/\[(\d+)\]/g)].map(([citation, index]) => {
+      const source = summaryState.sources[index];
+      const url = httpUrl(source?.url);
+      if (!url) return citation;
+      const color = /^#[a-f\d]{6}$/i.test(source.accent) ? source.accent : "#888888";
+      return `<a class="cite-badge" href="${escapeHtml(url)}" target="_blank" rel="noreferrer" style="--cite-color:${color}" title="${escapeHtml(source.label)}">${escapeHtml(source.short || source.label)}</a>`;
+    });
+    return `<span class="cite-cluster">${links.join("")}</span>`;
+  }).join("");
+}
+
 function parseSummary(text) {
-  let html = escapeHtml(text);
-
-  // Citations: [0] [1][2] -> inline badges
-  html = html.replace(/\[(\d+)\]/g, (_m, num) => {
-    const src = summaryState.sources[num];
-    if (!src?.url) return `[${num}]`;
-    return `<a class="cite-badge" href="${escapeHtml(src.url)}" target="_blank" rel="noreferrer" style="--cite-color:${escapeHtml(src.accent)}" title="${escapeHtml(src.label)}">${escapeHtml(src.short)}</a>`;
-  });
-
-  // Cluster consecutive badges
-  html = html.replace(/((?:<a class="cite-badge"[^>]*>.*?<\/a>[^\S\n]*)+)/g, '<span class="cite-cluster">$1</span>');
-
-  // Bold (**heading**)
-  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-
-  // Sections split by double-newline
-  const sections = html.split(/\n\n+/);
+  const sections = text.split(/\r?\n\s*\r?\n/);
   const toc = [];
   const blocks = sections.map((section, i) => {
     section = section.trim();
     if (!section) return "";
 
-    const lines = section.split(/\n/);
-    const heading = lines[0].trim();
-    const bodyLines = lines.slice(1);
+    const lines = section.split(/\r?\n/);
+    const heading = /^\*\*(.+?)\*\*$/.exec(lines[0].trim())?.[1];
+    const bodyLines = heading ? lines.slice(1) : lines;
     const id = `sum-sec-${i}`;
-    const plainHeading = heading.replace(/<[^>]+>/g, "").trim();
-    if (heading) toc.push({ id, label: plainHeading });
+    if (heading) toc.push({ id, label: heading });
 
     let sectionClass = "";
-    if (plainHeading.includes("今日概览")) sectionClass = " summary-overview";
-    else if (plainHeading.includes("深度分析")) sectionClass = " summary-deep";
+    if (heading === "今日概览") sectionClass = " summary-overview";
+    else if (heading === "深度分析") sectionClass = " summary-deep";
 
-    if (!bodyLines.length) {
-      return `<div class="summary-section${sectionClass}" id="${id}">${heading}</div>`;
-    }
-
-    // Bullet lines ("- "/"• ") become <li>; other lines become <p> (e.g. Leaders analysis).
-    let body = "";
+    let body = heading ? `<h3>${escapeHtml(heading)}</h3>` : "";
     let bullets = [];
     const flush = () => {
       if (bullets.length) { body += `<ul>${bullets.join("")}</ul>`; bullets = []; }
@@ -1047,52 +1099,55 @@ function parseSummary(text) {
       const t = line.trim();
       if (!t) continue;
       if (/^[-•]\s*/.test(t)) {
-        bullets.push(`<li>${t.replace(/^[-•]\s*/, "")}</li>`);
+        bullets.push(`<li>${formatSummaryInline(t.replace(/^[-•]\s*/, ""))}</li>`);
       } else {
         flush();
-        body += `<p>${t}</p>`;
+        body += `<p>${formatSummaryInline(t)}</p>`;
       }
     }
     flush();
 
-    return `<div class="summary-section${sectionClass}" id="${id}">${heading}${body}</div>`;
+    return `<section class="summary-section${sectionClass}" id="${id}">${body}</section>`;
   });
 
   return { toc, html: blocks.filter(Boolean).join("") };
 }
 
-function renderSummaryMarkdown(text) {
-  return parseSummary(text).html;
+let summaryFrame = null;
+
+function scheduleSummaryDraft() {
+  if (!summaryState.modal || summaryFrame !== null) return;
+  summaryFrame = requestAnimationFrame(() => {
+    summaryFrame = null;
+    if (summaryState.loading) refreshModalBody();
+  });
 }
 
 function refreshModalBody() {
-  if (!summaryState.modal) return;
-  const body = summaryState.modal.querySelector(".summary-card-body");
-  if (body) body.innerHTML = buildSummaryBody();
+  const modal = summaryState.modal;
+  if (!modal) return;
+  const body = modal.querySelector(".summary-card-body");
+  const busy = summaryState.waiting || summaryState.loading;
+  body.innerHTML = buildSummaryBody();
+  body.setAttribute("aria-busy", busy);
 
-  const title = summaryState.modal.querySelector(".summary-title");
-  if (title) {
-    if (summaryState.loading) {
-      title.textContent = 'AI 正在生成今日要闻总结…';
-    } else if (summaryState.error) {
-      title.textContent = '总结生成失败';
-    } else {
-      title.textContent = 'AI 今日要闻总结';
-    }
-  }
+  const status = summaryState.waiting ? "等待读取新闻"
+    : summaryState.loading ? "生成中"
+      : summaryState.error ? "生成失败" : "";
+  const statusElement = modal.querySelector(".summary-status");
+  if (statusElement.textContent !== status) statusElement.textContent = status;
+  statusElement.hidden = !status;
 
-  // Sync action button states.
-  const refreshBtn = summaryState.modal.querySelector(".summary-refresh");
-  if (refreshBtn) refreshBtn.disabled = summaryState.loading;
-  const copyBtn = summaryState.modal.querySelector(".summary-copy");
-  if (copyBtn) copyBtn.disabled = summaryState.loading || !summaryState.text;
-
-  // Sync the in-modal theme toggle icon with the current theme.
-  syncThemeButton(summaryState.modal.querySelector(".summary-theme"));
+  const refresh = modal.querySelector(".summary-refresh");
+  refresh.disabled = busy;
+  const refreshLabel = summaryState.text ? "重新生成简报" : "重试生成简报";
+  refresh.setAttribute("aria-label", refreshLabel);
+  refresh.title = refreshLabel;
+  modal.querySelector(".summary-copy").disabled = !summaryState.text || busy;
 }
 
 function buildSummaryModal() {
-  dismissSummaryModal();
+  if (summaryState.modal) return;
 
   const modal = document.createElement("div");
   modal.className = "summary-overlay";
@@ -1101,14 +1156,13 @@ function buildSummaryModal() {
   modal.setAttribute("aria-labelledby", "summary-title");
   summaryState.modal = modal;
 
-  const headerText = summaryState.loading
-    ? 'AI 正在生成今日要闻总结…'
-    : summaryState.error ? '总结生成失败' : 'AI 今日要闻总结';
-
   modal.innerHTML = `
     <div class="summary-card">
       <div class="summary-card-header">
-        <span class="summary-title" id="summary-title">${headerText}</span>
+        <div class="summary-heading">
+          <h2 class="summary-title" id="summary-title">AI 要闻简报</h2>
+          <p class="summary-status" role="status" hidden></p>
+        </div>
         <div class="summary-actions">
           <button class="summary-action summary-refresh" type="button" aria-label="重新生成" title="重新生成">
             ${refreshIcon()}
@@ -1124,11 +1178,18 @@ function buildSummaryModal() {
           </button>
         </div>
       </div>
-      <div class="summary-card-body">${buildSummaryBody()}</div>
+      <div class="summary-card-body" tabindex="0" aria-label="简报正文"></div>
     </div>`;
 
-  modal.querySelector(".summary-close").addEventListener("click", dismissSummaryModal);
-  modal.querySelector(".summary-refresh").addEventListener("click", () => regenerateSummary());
+  const body = modal.querySelector(".summary-card-body");
+  const close = modal.querySelector(".summary-close");
+  close.addEventListener("click", dismissSummaryModal);
+  modal.querySelector(".summary-refresh").addEventListener("click", () => {
+    const refresh = Boolean(summaryState.text);
+    close.focus();
+    body.scrollTop = 0;
+    startSummaryFetch({ refresh });
+  });
   modal.querySelector(".summary-theme").addEventListener("click", () =>
     setTheme(state.theme === "dark" ? "light" : "dark"));
 
@@ -1152,49 +1213,39 @@ function buildSummaryModal() {
   });
 
   // TOC chip clicks (delegated) -> scroll to section
-  const body = modal.querySelector(".summary-card-body");
   body.addEventListener("click", (e) => {
     const chip = e.target.closest(".toc-chip");
     if (!chip) return;
     const target = body.querySelector(`#${chip.dataset.target}`);
-    target?.scrollIntoView({ block: "start", behavior: "smooth" });
+    target?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
   });
 
   document.body.appendChild(modal);
   mountOverlay(modal);
-  modal.querySelector(".summary-close").focus();
-
-  // Sync action-button disabled states
+  close.focus();
+  syncThemeButton(modal.querySelector(".summary-theme"));
   refreshModalBody();
 
   return modal;
 }
 
-function openSummaryModal() {
-  buildSummaryModal();
-}
-
 function onSummaryClick() {
-  if (!summaryState.loading && !summaryState.text) {
+  if (!summaryState.loading && !summaryState.waiting && !summaryState.text && !summaryState.error) {
     startSummaryFetch();
   }
-  openSummaryModal();
+  buildSummaryModal();
 }
 
 function updateSummaryButton() {
   const btn = els.summaryButton;
-  btn.classList.toggle("summary-loading", summaryState.loading);
-  btn.classList.toggle("summary-done", !summaryState.loading && !!summaryState.text);
-  if (summaryState.loading) {
-    btn.setAttribute("aria-label", "AI 总结生成中...");
-    btn.title = "AI 总结生成中...";
-  } else if (summaryState.text) {
-    btn.setAttribute("aria-label", "AI 今日要闻总结（已完成）");
-    btn.title = "AI 今日要闻总结（已完成）";
-  } else {
-    btn.setAttribute("aria-label", "AI 总结今日要闻");
-    btn.title = "AI 总结今日要闻";
-  }
+  const busy = summaryState.waiting || summaryState.loading;
+  btn.classList.toggle("summary-loading", busy);
+  btn.classList.toggle("summary-done", Boolean(summaryState.text));
+  const label = summaryState.waiting ? "AI 简报等待读取新闻"
+    : summaryState.loading ? "AI 简报生成中"
+      : summaryState.text ? "阅读 AI 简报" : "打开 AI 简报";
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
 }
 
 // =========================================================================
@@ -1202,37 +1253,38 @@ function updateSummaryButton() {
 // =========================================================================
 
 const vim = { selectedId: null, pendingG: false, gTimer: null };
-const HEADER_OFFSET = 84;
+function feedCards() { return $$(".story"); }
+function columnEls() { return $$(".column"); }
+function cardsIn(col) { return col ? [...col.querySelectorAll(".story")] : []; }
 
-function feedCards()     { return $$(".story"); }
-function columnEls()     { return $$(".column"); }
-function cardsIn(col)    { return col ? [...col.querySelectorAll(".story")] : []; }
+function visibleCardsIn(col) {
+  return cardsIn(col).filter((card) => !card.classList.contains("hidden-by-search"));
+}
+
+function visibleColumns() {
+  return $$(".column:not(.hidden-by-search)");
+}
 
 function cardIndexById(cards, id) {
   return id ? cards.findIndex((n) => n.dataset.itemId === id) : -1;
 }
 
+function columnInView(column) {
+  const bounds = els.feed.getBoundingClientRect();
+  const rect = column.getBoundingClientRect();
+  return rect.right > bounds.left + 8 && rect.left < bounds.right - 8;
+}
+
 function firstVisibleColumn() {
-  const vW = window.innerWidth;
-  // Prefer the first visible column that actually has article cards
-  for (const col of columnEls()) {
-    const r = col.getBoundingClientRect();
-    if (r.right > 8 && r.left < vW && col.querySelector(".story")) return col;
-  }
-  // Fallback: first visible column (even if skeleton)
-  for (const col of columnEls()) {
-    const r = col.getBoundingClientRect();
-    if (r.right > 8 && r.left < vW) return col;
-  }
-  return columnEls()[0] || null;
+  const columns = visibleColumns();
+  const inView = columns.filter(columnInView);
+  return inView.find((column) => visibleCardsIn(column).length) || inView[0] || columns[0] || null;
 }
 
 function focusedColumn() {
-  if (vim.selectedId) {
-    const node = feedCards().find((n) => n.dataset.itemId === vim.selectedId);
-    if (node) return node.closest(".column");
-  }
-  return firstVisibleColumn();
+  const selected = $(".story.selected:not(.hidden-by-search)")?.closest(".column");
+  const focused = document.activeElement?.closest(".column:not(.hidden-by-search)");
+  return selected || (focused && columnInView(focused) ? focused : firstVisibleColumn());
 }
 
 function focusedColumnList() {
@@ -1241,7 +1293,7 @@ function focusedColumnList() {
 
 function firstCardInColumn(col) {
   const list  = col?.querySelector(".column-list");
-  const cards = cardsIn(col);
+  const cards = visibleCardsIn(col);
   if (!list || !cards.length) return null;
   const top = list.getBoundingClientRect().top;
   for (const card of cards) {
@@ -1262,7 +1314,7 @@ function clearSelection() {
 
 function restoreSelection() {
   if (!vim.selectedId) return;
-  const cards = feedCards();
+  const cards = $$(".story:not(.hidden-by-search)");
   const idx = cardIndexById(cards, vim.selectedId);
   if (idx === -1) clearSelection();
   else paintSelection(cards[idx]);
@@ -1273,15 +1325,16 @@ function selectCard(node, { scroll = true } = {}) {
   vim.selectedId = node.dataset.itemId || null;
   paintSelection(node);
   if (!scroll) return;
-  const r = node.getBoundingClientRect();
-  const offscreen = r.top < HEADER_OFFSET || r.bottom > window.innerHeight - 16 ||
-                    r.left < 0 || r.right > window.innerWidth;
-  if (offscreen) node.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+  const rect = node.getBoundingClientRect();
+  const listBounds = node.closest(".column-list").getBoundingClientRect();
+  const offscreen = rect.top < listBounds.top || rect.bottom > listBounds.bottom
+    || !columnInView(node.closest(".column"));
+  if (offscreen) node.scrollIntoView({ block: "center", inline: "nearest", behavior: scrollBehavior() });
 }
 
 function moveSelection(dir) {
-  const col   = focusedColumn();
-  const cards = cardsIn(col);
+  const col = focusedColumn();
+  const cards = visibleCardsIn(col);
   if (!cards.length) return;
   const current = cards.findIndex((n) => n.dataset.itemId === vim.selectedId);
   if (current === -1) { selectCard(firstCardInColumn(col)); return; }
@@ -1289,29 +1342,17 @@ function moveSelection(dir) {
 }
 
 function switchColumn(dir) {
-  const cols = columnEls();
+  const cols = visibleColumns();
   if (!cols.length) return;
   let idx = cols.indexOf(focusedColumn());
   if (idx === -1) idx = 0;
   const next = cols[Math.min(Math.max(idx + dir, 0), cols.length - 1)];
-  next.scrollIntoView({ inline: "start", block: "nearest", behavior: "smooth" });
+  next.scrollIntoView({ inline: "start", block: "nearest", behavior: scrollBehavior() });
   selectCard(firstCardInColumn(next), { scroll: false });
 }
 
 function openSelected() {
-  const cards = feedCards();
-  const idx = cardIndexById(cards, vim.selectedId);
-  if (idx === -1) return;
-  const node = cards[idx];
-  const link = node.querySelector(".title[href]");
-  if (!link?.href) return;
-  const item = findItemById(vim.selectedId);
-  if (item) tryMarkRead(item, node);
-  const a = document.createElement("a");
-  a.href = link.href;
-  a.target = "_blank";
-  a.rel = "noreferrer";
-  a.click();
+  $(".story.selected:not(.hidden-by-search) .title[href]")?.click();
 }
 
 function cycleGroup(dir) {
@@ -1330,6 +1371,7 @@ function isTypingTarget(el) {
 function openSearch() {
   state.searchQuery = "";
   els.searchBar.hidden = false;
+  els.searchButton.setAttribute("aria-expanded", "true");
   els.searchInput.value = "";
   els.searchCount.hidden = true;
   els.searchInput.focus();
@@ -1339,10 +1381,11 @@ function openSearch() {
 function closeSearch() {
   state.searchQuery = "";
   els.searchBar.hidden = true;
+  els.searchButton.setAttribute("aria-expanded", "false");
   els.searchInput.value = "";
   els.searchCount.hidden = true;
-  els.searchInput.blur();
   applySearchFilter();
+  els.searchButton.focus();
 }
 
 function applySearchFilter() {
@@ -1357,22 +1400,23 @@ function applySearchFilter() {
     let colVisible = 0;
     cards.forEach((card) => {
       const titleEl = card.querySelector(".title");
-      const title = (titleEl?.textContent || "").toLowerCase();
-      const match = !query || title.includes(query);
+      const titles = [titleEl?.textContent || "", titleEl?.title || ""];
+      const match = !query || titles.some((title) => title.toLowerCase().includes(query));
       card.classList.toggle("hidden-by-search", !match);
       if (match) colVisible++;
     });
-    col.classList.toggle("hidden-by-search", colVisible === 0 && cards.length > 0);
+    col.classList.toggle("hidden-by-search", Boolean(query) && colVisible === 0
+      && !state.pendingSources.has(col.dataset.source));
     totalVisible += colVisible;
     totalAll += cards.length;
   });
 
-  if (query) {
-    els.searchCount.hidden = false;
-    els.searchCount.textContent = `${totalVisible}/${totalAll}`;
-  } else {
-    els.searchCount.hidden = true;
-  }
+  const pending = activeGroupSources().some(({ key }) => state.pendingSources.has(key));
+  els.searchCount.hidden = !query;
+  if (query) els.searchCount.textContent = `${totalVisible} / ${totalAll} 篇`;
+  els.searchEmpty.hidden = !query || totalVisible > 0 || pending;
+  restoreSelection();
+  syncSourceNav();
 }
 
 function toggleHelp() {
@@ -1393,32 +1437,38 @@ function toggleHelp() {
   overlay.setAttribute("aria-labelledby", "kbd-title");
   overlay.innerHTML =
     '<div class="kbd-card">' +
-    '<div class="kbd-title" id="kbd-title">键盘快捷键</div>' +
+    '<div class="kbd-head"><h2 class="kbd-title" id="kbd-title">键盘快捷键</h2>' +
+    '<button class="summary-close" type="button" aria-label="关闭快捷键帮助">' + closeIcon() + '</button></div>' +
     rows.map((r) => `<div class="kbd-row"><kbd>${r[0]}</kbd><span>${r[1]}</span></div>`).join("") +
     '</div>';
-  overlay.addEventListener("click", (e) => { if (e.target === overlay) { unmountOverlay(overlay); overlay.remove(); } });
+  const close = overlay.querySelector("button");
+  close.addEventListener("click", toggleHelp);
+  overlay.addEventListener("click", (event) => {
+    if (event.target === overlay) toggleHelp();
+  });
   document.body.appendChild(overlay);
   mountOverlay(overlay);
-  overlay.focus();
+  close.focus();
 }
 
 function handleVimKey(e) {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key;
+  const help = document.querySelector(".kbd-help");
 
   if (k === "Escape") {
-    if (isTypingTarget(e.target)) e.target.blur();
-    const help = document.querySelector(".kbd-help");
-    if (help) {
-      unmountOverlay(help);
-      help.remove();
-    }
-    dismissSummaryModal();
-    clearSelection();
+    if (help) toggleHelp();
+    else if (summaryState.modal) dismissSummaryModal();
+    else if (!els.searchBar.hidden) closeSearch();
+    else clearSelection();
     return;
   }
 
-  if (isTypingTarget(e.target)) return;
+  if (help || summaryState.modal) {
+    if (help && k === "?") toggleHelp();
+    return;
+  }
+  if (isTypingTarget(e.target) || (k === "Enter" && e.target.closest("button, a[href]"))) return;
 
   // "/" focuses search (unless already typing in search)
   if (k === "/" && e.target !== els.searchInput) {
@@ -1442,15 +1492,15 @@ function handleVimKey(e) {
     case "l": case "L": case "n": case "N": e.preventDefault(); switchColumn(1); break;
     case "[": e.preventDefault(); cycleGroup(-1); break;
     case "]": e.preventDefault(); cycleGroup(1); break;
-    case "d": e.preventDefault(); focusedColumnList()?.scrollBy({ top: window.innerHeight * 0.5, behavior: "smooth" }); break;
-    case "u": e.preventDefault(); focusedColumnList()?.scrollBy({ top: -window.innerHeight * 0.5, behavior: "smooth" }); break;
+    case "d": e.preventDefault(); focusedColumnList()?.scrollBy({ top: window.innerHeight * 0.5, behavior: scrollBehavior() }); break;
+    case "u": e.preventDefault(); focusedColumnList()?.scrollBy({ top: -window.innerHeight * 0.5, behavior: scrollBehavior() }); break;
     case "G":
       e.preventDefault();
       {
         const col = focusedColumn();
         const list = col?.querySelector(".column-list");
-        const cards = cardsIn(col);
-        if (list) list.scrollTo({ top: list.scrollHeight, behavior: "smooth" });
+        const cards = visibleCardsIn(col);
+        if (list) list.scrollTo({ top: list.scrollHeight, behavior: scrollBehavior() });
         if (cards.length) selectCard(cards[cards.length - 1], { scroll: false });
       }
       break;
@@ -1461,8 +1511,8 @@ function handleVimKey(e) {
         clearTimeout(vim.gTimer);
         const col = focusedColumn();
         const list = col?.querySelector(".column-list");
-        const cards = cardsIn(col);
-        if (list) list.scrollTo({ top: 0, behavior: "smooth" });
+        const cards = visibleCardsIn(col);
+        if (list) list.scrollTo({ top: 0, behavior: scrollBehavior() });
         if (cards.length) selectCard(cards[0], { scroll: false });
       } else {
         vim.pendingG = true;
@@ -1470,7 +1520,7 @@ function handleVimKey(e) {
         vim.gTimer = setTimeout(() => { vim.pendingG = false; }, 500);
       }
       break;
-    case "r": e.preventDefault(); loadFeed(); break;
+    case "r": e.preventDefault(); if (!e.repeat) loadFeed(); break;
     case "s": e.preventDefault(); onSummaryClick(); break;
     case "t": e.preventDefault(); setTheme(state.theme === "dark" ? "light" : "dark"); break;
     case "1": e.preventDefault(); if (state.activeGroup !== "hot") switchGroupWithState("hot"); break;
@@ -1486,24 +1536,34 @@ function handleVimKey(e) {
 // =========================================================================
 
 function setupApiBridge() {
-  // Feed state changes
   setFeedStateHandler((action, payload) => {
     switch (action) {
       case "loading":
-        render();
-        resetFeedScroll();
-        break;
-      case "render":
-        if (payload?.sourceKey) {
-          updateColumn(payload.sourceKey);
-        } else {
+        if (!els.feed.childElementCount) {
           render();
+        } else {
+          for (const column of groupColumns()) {
+            if (!column.items.length && !state.sourceCounts.has(column.source)) updateColumn(column);
+          }
+          applySearchFilter();
         }
+        renderFeedStatus();
         break;
+      case "source": {
+        const column = groupColumns().find(({ source }) => source === payload.key);
+        if (column) {
+          updateColumn(column, payload.changed);
+          refreshColumns();
+        }
+        renderFeedStatus();
+        break;
+      }
       case "translate": scheduleTranslationUpdate(payload.itemId, payload.field); break;
-      case "updated": updateLastUpdatedDisplay(); break;
-      case "errors":  renderErrors(payload); break;
-      case "error":   els.error.hidden = false; els.error.textContent = `无法读取 feed：${payload}`; break;
+      case "settled":
+        for (const column of groupColumns()) updateColumn(column, !column.items.length);
+        renderFeedStatus();
+        refreshColumns();
+        break;
     }
   });
 
@@ -1512,10 +1572,7 @@ function setupApiBridge() {
     switch (action) {
       case "button": updateSummaryButton(); break;
       case "modal":  refreshModalBody(); break;
-      case "flash":
-        els.summaryButton.classList.add("summary-flash");
-        setTimeout(() => els.summaryButton.classList.remove("summary-flash"), 1200);
-        break;
+      case "stream": scheduleSummaryDraft(); break;
     }
   });
 }
@@ -1534,6 +1591,9 @@ function bindEvents() {
 
   // AI Summary button
   els.summaryButton.addEventListener("click", onSummaryClick);
+  els.refresh.innerHTML = refreshIcon(18);
+  els.refresh.addEventListener("click", () => loadFeed());
+  els.retryFeed.addEventListener("click", () => loadFeed());
 
   // Search
   els.searchButton.addEventListener("click", () => {
@@ -1542,6 +1602,11 @@ function bindEvents() {
   });
   els.searchInput.addEventListener("input", applySearchFilter);
   els.searchClose.addEventListener("click", closeSearch);
+  els.clearSearch.addEventListener("click", () => {
+    els.searchInput.value = "";
+    applySearchFilter();
+    els.searchInput.focus();
+  });
 
   // Keyboard
   document.addEventListener("keydown", handleVimKey);
@@ -1556,11 +1621,9 @@ function bindEvents() {
 function updateLastUpdatedDisplay() {
   if (state.lastUpdated && els.lastUpdated) {
     els.lastUpdated.hidden = false;
+    els.lastUpdated.dateTime = state.lastUpdated;
     const time = formatRelativeTime(state.lastUpdated);
-    // On narrow screens omit the prefix to save space in the topbar
-    els.lastUpdated.textContent = window.innerWidth <= 540
-      ? time
-      : `更新于 ${time}`;
+    els.lastUpdated.textContent = `更新于 ${time}`;
   }
 }
 
@@ -1568,7 +1631,10 @@ let lastUpdatedTimer = null;
 
 function startLastUpdatedTimer() {
   stopLastUpdatedTimer();
-  lastUpdatedTimer = setInterval(updateLastUpdatedDisplay, 60000);
+  lastUpdatedTimer = setInterval(() => {
+    updateLastUpdatedDisplay();
+    columnEls().forEach(updateColumnStatus);
+  }, 60000);
 }
 
 function stopLastUpdatedTimer() {

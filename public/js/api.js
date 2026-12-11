@@ -1,81 +1,115 @@
-// =========================================================================
-// api.js — Network layer: feed loading & AI summary
-// =========================================================================
+// Feed, on-demand translation and AI briefing requests.
 
 import { streamNdjson } from './utils.js';
-import {
-  state, nextItemSeq, resetItemSeq,
-} from './core.js';
+import { SOURCES, state } from './core.js';
 
-// ---- Feed loading --------------------------------------------------------
+let feedRequest = null;
+let summarySnapshot = [];
+let onFeedStateChange = null;
+let onSummaryRefresh = null;
+
+export function setFeedStateHandler(handler) { onFeedStateChange = handler; }
+export function setSummaryRefreshHandler(handler) { onSummaryRefresh = handler; }
 
 export async function loadFeed() {
+  feedRequest?.abort();
+  const request = new AbortController();
+  feedRequest = request;
   state.loading = true;
-  state.items = [];
-  state.sourceCounts = new Map();
-  resetItemSeq();
+  state.feedError = "";
+  state.sourceErrors = new Set();
+  state.pendingSources = new Set(SOURCES.map(({ key }) => key));
+  summarySnapshot = [];
+  resetSummary();
+  refreshSummary();
+  onFeedStateChange?.("loading");
 
-  // Notify UI to show skeletons
-  if (loadFeed._onStateChange) loadFeed._onStateChange("loading");
-
+  const received = new Map();
+  let finished;
   try {
-    const response = await fetch("/api/feed?source=all", { cache: "no-store" });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const response = await fetch("/api/feed?source=all", {
+      cache: "no-store",
+      signal: request.signal,
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
 
     await streamNdjson(response, (event) => {
+      if (feedRequest !== request) return false;
+      if (event.type === "done") {
+        finished = event;
+        return false;
+      }
       if (event.type === "source") {
-        const prepared = (event.items || []).map((item) => {
-          item._seq = nextItemSeq();
-          return item;
-        });
-        state.items.push(...prepared);
-        state.sourceCounts.set(event.key, event.count);
-        state.loading = false;
-        loadFeed._onStateChange?.("render", { sourceKey: event.key });
-      } else if (event.type === "translate") {
-        const item = state.items.find((i) => i.id === event.itemId);
-        if (item) {
-          const field = event.field;
-          if (!item[`${field}Original`]) {
-            item[`${field}Original`] = item[field];
+        const oldItems = state.items.filter((item) => item.source === event.key);
+        const unchanged = event.fetchedAt && event.fetchedAt === state.sourceUpdates.get(event.key)?.fetchedAt;
+        const items = unchanged ? oldItems : (event.items || []);
+        received.set(event.key, items);
+        if (!unchanged) {
+          const previous = new Map(oldItems.map((item) => [item.id, item]));
+          for (const item of items) {
+            const old = previous.get(item.id);
+            for (const field of ["title", "summary"]) {
+              const original = field + "Original";
+              if (old?.[original] && old[original] === item[field]) {
+                item[original] = old[original];
+                item[field] = old[field];
+              }
+            }
           }
-          item[field] = event.translated;
-          loadFeed._onStateChange?.("translate", {
-            itemId: event.itemId,
-            field,
-          });
+          state.items = state.items.filter((item) => item.source !== event.key).concat(items);
         }
-      } else if (event.type === "done") {
-        state.lastUpdated = event.updatedAt || null;
-        loadFeed._onStateChange?.("updated");
-        loadFeed._onStateChange?.("errors", event.errors || []);
+        state.sourceCounts.set(event.key, event.count ?? items.length);
+        state.sourceUpdates.set(event.key, { fetchedAt: event.fetchedAt, stale: !!event.stale });
+        state.sourceErrors.delete(event.key);
+        state.pendingSources.delete(event.key);
+        onFeedStateChange?.("source", { key: event.key, changed: !unchanged });
       }
     });
+
+    if (feedRequest !== request) return;
+    if (!finished) throw new Error("新闻流中断，请重试");
+
+    state.sourceErrors = new Set((finished.errors || []).map((error) => error.source));
+    summarySnapshot = [...received.values()].flat().map((item) => ({
+      source: item.source,
+      title: item.titleOriginal || item.title || "",
+      summary: Array.from(item.summaryOriginal || item.summary || "").slice(0, 100).join(""),
+      url: item.url || "",
+      discussionUrl: item.discussionUrl || "",
+      section: item.section || "",
+      publishedAt: item.publishedAt || "",
+    }));
+    if (summarySnapshot.length) {
+      const updatedAt = [...state.sourceUpdates.values()]
+        .map((source) => source.fetchedAt).filter(Boolean).sort().pop();
+      state.lastUpdated = updatedAt || finished.updatedAt || state.lastUpdated;
+    }
   } catch (error) {
-    loadFeed._onStateChange?.("error", error.message);
+    if (feedRequest === request) {
+      state.feedError = error.message;
+      for (const key of state.pendingSources) state.sourceErrors.add(key);
+    }
   } finally {
-    state.loading = false;
+    if (feedRequest === request) {
+      state.loading = false;
+      state.pendingSources.clear();
+      feedRequest = null;
+      onFeedStateChange?.("settled");
+      if (summaryState.waiting) void startSummaryFetch();
+      else refreshSummary();
+    }
   }
 }
-
-/** Hooks set by ui.js so api can trigger re-renders without importing ui. */
-loadFeed._onStateChange = null;
-export function setFeedStateHandler(fn) { loadFeed._onStateChange = fn; }
-
-// ---- On-demand translation -----------------------------------------------
-
-/** Request translation for a batch of visible items from one source.
- *  Streams translate events back and patches item state + DOM via the
- *  same _onStateChange bridge used by loadFeed. */
 export async function translateVisible(sourceKey, items) {
   if (!items.length) return;
 
+  const requested = new Map(items.map((item) => [item.id, item]));
   const payload = {
     source: sourceKey,
     items: items.map((item) => ({
       id: item.id,
-      title: item.title || "",
-      summary: item.summary || "",
+      title: item.titleOriginal || item.title || "",
+      summary: item.summaryOriginal || item.summary || "",
     })),
   };
 
@@ -85,150 +119,112 @@ export async function translateVisible(sourceKey, items) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    if (!response.ok || !response.body) return;
+    if (!response.ok) return;
 
     await streamNdjson(response, (event) => {
-      if (event.type === "translate") {
-        const item = state.items.find((i) => i.id === event.itemId);
-        if (item) {
-          const field = event.field;
-          if (!item[`${field}Original`]) {
-            item[`${field}Original`] = item[field];
-          }
-          item[field] = event.translated;
-          loadFeed._onStateChange?.("translate", {
-            itemId: event.itemId,
-            field,
-          });
-        }
-      }
+      if (event.type === "done" || event.type === "error") return false;
+      if (event.type !== "translate") return;
+      const item = requested.get(event.itemId);
+      const field = event.field;
+      if (!item || !state.items.includes(item) || !["title", "summary"].includes(field)) return;
+      const original = field + "Original";
+      item[original] ||= item[field];
+      item[field] = event.translated;
+      onFeedStateChange?.("translate", { itemId: item.id, field });
     });
-  } catch { /* network error — silent, items stay untranslated */ }
+  } catch {
+    // Keep the source text when translation is unavailable.
+  }
 }
-
-// ---- AI Summary ----------------------------------------------------------
 
 export const summaryState = {
   text: null,
+  draft: "",
   loading: false,
-  error: null,
+  waiting: false,
+  error: "",
   sources: {},
   meta: null,
-  aborter: null,
   modal: null,
 };
 
-/** Called by ui.js when the summary modal needs a refresh. */
-let onSummaryRefresh = null;
-export function setSummaryRefreshHandler(fn) { onSummaryRefresh = fn; }
+let summaryRequest = null;
 
-function buildSummaryPayload() {
-  return state.items.map((item) => ({
-    source: item.source,
-    title: item.title || "",
-    summary: item.summary || "",
-    url: item.url || "",
-    discussionUrl: item.discussionUrl || "",
-    section: item.section || "",
-    publishedAt: item.publishedAt || "",
-  }));
-}
-
-let summaryReqId = 0;
-
-export function startSummaryFetch() {
-  if (summaryState.loading) return;
-  runSummaryFetch();
-}
-
-/** Abort any in-flight request and start a fresh one. */
-export function regenerateSummary() {
-  if (summaryState.aborter) {
-    summaryState.aborter.abort();
-    summaryState.aborter = null;
-  }
-  summaryState.loading = false; // cleared so runSummaryFetch proceeds
-  runSummaryFetch();
-}
-
-function runSummaryFetch() {
-  const reqId = ++summaryReqId;
-  summaryState.loading = true;
-  summaryState.text    = null;
-  summaryState.error   = null;
-  summaryState.sources = {};
-  summaryState.meta    = null;
+function refreshSummary() {
   onSummaryRefresh?.("button");
+  onSummaryRefresh?.("modal");
+}
 
-  const payload = buildSummaryPayload();
-  if (!payload.length) {
-    summaryState.loading = false;
-    summaryState.error = "当前没有可总结的内容。";
-    onSummaryRefresh?.("button");
+function resetSummary() {
+  summaryRequest?.abort();
+  summaryRequest = null;
+  Object.assign(summaryState, {
+    text: null, draft: "", loading: false, error: "", sources: {}, meta: null,
+  });
+}
+
+export async function startSummaryFetch({ refresh = false } = {}) {
+  if (summaryState.loading) return;
+  if (state.loading) {
+    summaryState.waiting = true;
+    refreshSummary();
     return;
   }
 
-  summaryState.aborter = new AbortController();
+  summaryState.waiting = false;
+  resetSummary();
+  if (!summarySnapshot.length) {
+    summaryState.error = state.feedError
+      ? "新闻尚未完整加载，刷新后再试。"
+      : "当前没有可总结的新闻。";
+    refreshSummary();
+    return;
+  }
 
-  fetch("/api/summary", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ items: payload }),
-    signal: summaryState.aborter.signal,
-  })
-    .then(async (response) => {
-      if (!response.ok) {
-        // Surface the server's reason (e.g. "items 过多") instead of a bare status.
-        let detail = `HTTP ${response.status}`;
-        try {
-          const data = await response.json();
-          if (data?.error) detail = data.error;
-        } catch { /* keep status */ }
-        throw new Error(detail);
-      }
-      if (!response.body) throw new Error("浏览器不支持流式响应");
-
-      await streamNdjson(response, (event) => {
-        if (reqId !== summaryReqId) return; // superseded
-        if (event.type === "start") {
-          summaryState.meta = event.meta || null;
-          onSummaryRefresh?.("modal");
-        } else if (event.type === "chunk") {
-          summaryState.text = (summaryState.text || "") + event.text;
-          onSummaryRefresh?.("modal");
-        } else if (event.type === "done") {
-          summaryState.text = event.text || summaryState.text;
-          if (event.sources) summaryState.sources = event.sources;
-          if (event.meta) summaryState.meta = event.meta;
-          summaryState.loading = false;
-          onSummaryRefresh?.("button");
-          onSummaryRefresh?.("modal");
-        } else if (event.type === "error") {
-          summaryState.error = `总结生成失败：${event.message}`;
-          onSummaryRefresh?.("modal");
-        }
-      });
-
-      if (reqId !== summaryReqId) return;
-      if (!summaryState.text?.trim()) {
-        summaryState.error = "总结生成失败，请稍后重试。";
-      }
-    })
-    .catch((error) => {
-      if (reqId !== summaryReqId) return; // superseded
-      if (error.name !== "AbortError") {
-        summaryState.error = `请求失败：${error.message}`;
-      }
-    })
-    .finally(() => {
-      if (reqId !== summaryReqId) return; // superseded
-      summaryState.loading = false;
-      summaryState.aborter = null;
-      onSummaryRefresh?.("button");
-      onSummaryRefresh?.("modal");
-      // Signal ui to flash the button
-      if (summaryState.text && !summaryState.error) {
-        onSummaryRefresh?.("flash");
-      }
+  const request = new AbortController();
+  summaryRequest = request;
+  summaryState.loading = true;
+  refreshSummary();
+  let completed;
+  try {
+    const response = await fetch("/api/summary", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items: summarySnapshot, refresh }),
+      signal: request.signal,
     });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      throw new Error(detail?.error || ("HTTP " + response.status));
+    }
+
+    await streamNdjson(response, (event) => {
+      if (summaryRequest !== request) return false;
+      if (event.type === "start") summaryState.meta = event.meta || null;
+      if (event.type === "chunk") summaryState.draft += event.text;
+      if (event.type === "done") {
+        completed = event;
+        return false;
+      }
+      if (event.type === "error") throw new Error(event.message);
+      onSummaryRefresh?.("stream");
+    });
+
+    if (summaryRequest !== request) return;
+    if (!completed) throw new Error("连接中断，简报未完整生成。");
+    const text = completed.text || summaryState.draft;
+    if (!text.trim()) throw new Error("简报内容为空，请重试。");
+    summaryState.text = text;
+    summaryState.sources = completed.sources || {};
+    summaryState.meta = completed.meta || summaryState.meta;
+  } catch (error) {
+    if (summaryRequest === request) summaryState.error = error.message;
+  } finally {
+    if (summaryRequest === request) {
+      summaryRequest = null;
+      summaryState.loading = false;
+      summaryState.draft = "";
+      refreshSummary();
+    }
+  }
 }
