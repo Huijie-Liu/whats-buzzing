@@ -2754,16 +2754,18 @@ body.theme-dark {
    ========================================================================= */
 
 .story .title {
-  font-size: calc(var(--text-lg) * var(--reading-scale));
+  /* Scales with the column width so narrow cards don't wrap into ragged
+     half-empty lines, while wide screens keep a strong headline size. */
+  font-size: calc(clamp(17px, 0.55vw + 11px, 19px) * var(--reading-scale));
   line-height: 1.38;
-  text-wrap: normal;
+  text-wrap: wrap;
   letter-spacing: -0.005em;
 }
 
 .story .summary {
   font-size: calc(var(--text-base) * var(--reading-scale));
   line-height: 1.58;
-  text-wrap: normal;
+  text-wrap: wrap;
 }
 
 .story .card-kicker,
