@@ -175,7 +175,7 @@ function swapText(element, apply) {
     if (element.dataset.swapToken !== token) return;
     apply();
     requestAnimationFrame(() => element.classList.remove("is-swapping"));
-  }, 80);
+  }, 120);
 }
 
 /** Give images a shimmer placeholder + blur-up reveal instead of a hard pop. */
@@ -1273,22 +1273,34 @@ function buildSummaryModal() {
 }
 
 function onSummaryClick() {
-  if (!summaryState.loading && !summaryState.waiting && !summaryState.text && !summaryState.error) {
-    startSummaryFetch();
+  // First click generates; only an already-generated brief opens the modal.
+  if (summaryState.text) {
+    buildSummaryModal();
+    return;
   }
-  buildSummaryModal();
+  if (summaryState.loading || summaryState.waiting) return;
+  startSummaryFetch();
 }
 
 function updateSummaryButton() {
   const btn = els.summaryButton;
+  if (!btn) return;
   const busy = summaryState.waiting || summaryState.loading;
   btn.classList.toggle("summary-loading", busy);
   btn.classList.toggle("summary-done", Boolean(summaryState.text));
-  const label = summaryState.waiting ? "AI 简报等待读取新闻"
+  btn.setAttribute("aria-busy", String(busy));
+  const label = summaryState.waiting ? "等待生成…"
+    : summaryState.loading ? "生成中…"
+      : summaryState.text ? "阅读简报"
+        : summaryState.error ? "重试简报" : "AI 简报";
+  const accessible = summaryState.waiting ? "AI 简报等待读取新闻"
     : summaryState.loading ? "AI 简报生成中"
-      : summaryState.text ? "阅读 AI 简报" : "打开 AI 简报";
-  btn.setAttribute("aria-label", label);
-  btn.title = label;
+      : summaryState.text ? "阅读 AI 简报"
+        : summaryState.error ? "重试生成 AI 简报" : "生成 AI 简报";
+  const labelEl = btn.querySelector(".summary-button-label");
+  if (labelEl) labelEl.textContent = label;
+  btn.setAttribute("aria-label", accessible);
+  btn.title = accessible;
 }
 
 // =========================================================================
@@ -1631,8 +1643,8 @@ function setupApiBridge() {
 // =========================================================================
 
 function bindEvents() {
-  // Theme
-  els.theme.addEventListener("click", () =>
+  // Theme (topbar button is optional; keyboard T and the summary modal still work)
+  els.theme?.addEventListener("click", () =>
     setTheme(state.theme === "dark" ? "light" : "dark"));
 
   // Reading size

@@ -2308,3 +2308,68 @@ button, .category-tab, .icon-button, .title, .media {
   .media.is-loading::after { animation: none; opacity: 0.35; }
   .load-bar span { animation: none; width: 100%; opacity: 0.5; }
 }
+
+
+/* =========================================================================
+   17. AI BRIEF & TRANSLATION POLISH
+   Larger brief text; slower, softer text swaps.
+   ========================================================================= */
+
+.summary-button-label {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.summary-card {
+  width: min(820px, 100%);
+}
+
+.summary-card-body {
+  padding-left: clamp(18px, 3vw, 34px);
+  padding-right: clamp(18px, 3vw, 34px);
+}
+
+.summary-text {
+  font-size: var(--text-md);
+  line-height: 1.8;
+}
+
+.summary-section h3 {
+  font-size: var(--text-lg);
+}
+
+.summary-section p,
+.summary-section li {
+  font-size: var(--text-md);
+  line-height: 1.75;
+}
+
+.summary-overview p {
+  font-size: var(--text-md);
+  line-height: 1.8;
+}
+
+.summary-note {
+  font-size: var(--text-xs);
+}
+
+/* Crossfade + slight lift when translated text replaces the original. */
+.title,
+.summary {
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease,
+    color var(--ease-slow);
+}
+
+.title.is-swapping,
+.summary.is-swapping {
+  opacity: 0;
+  transform: translateY(2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .title.is-swapping,
+  .summary.is-swapping { transform: none; }
+}

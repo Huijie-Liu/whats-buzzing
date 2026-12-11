@@ -288,14 +288,15 @@ class FrontendTests(unittest.TestCase):
         self.assertIn("综合", active_tab.text_content() or "")
 
     def test_theme_toggle(self):
-        """The shortcut and toolbar button toggle the theme."""
+        """The T shortcut toggles the theme."""
         self._go()
         body = self._page.locator("body")
         self.assertFalse("theme-dark" in (body.get_attribute("class") or ""))
         self._page.keyboard.press("t")
         self._page.wait_for_timeout(200)
         self.assertTrue("theme-dark" in (body.get_attribute("class") or ""))
-        self._page.get_by_role("button", name="切换日间模式").click()
+        self._page.keyboard.press("t")
+        self._page.wait_for_timeout(200)
         self.assertNotIn("theme-dark", body.get_attribute("class") or "")
 
     def test_help_modal(self):
@@ -311,7 +312,7 @@ class FrontendTests(unittest.TestCase):
         self._go()
         buttons = self._page.locator(".topbar .actions button")
         self.assertEqual(buttons.evaluate_all("(buttons) => buttons.map((button) => button.id)"),
-                         ["summaryButton", "themeButton"])
+                         ["summaryButton"])
         self.assertEqual(self._page.locator("#sourceNav").count(), 0)
 
         tabs = self._page.locator("#categoryTabs")
@@ -352,7 +353,7 @@ class FrontendTests(unittest.TestCase):
         self.assertIn("更新于", text)
 
     def test_summary_modal_overview_and_meta(self):
-        """The briefing animates while loading and renders its sections without a TOC."""
+        """First click generates the brief; a second click opens the rendered modal."""
         self._page.add_init_script("""
             const originalFetch = window.fetch.bind(window);
             const waitForSummary = new Promise((resolve) => { window.releaseSummary = resolve; });
@@ -363,15 +364,14 @@ class FrontendTests(unittest.TestCase):
         """)
         self._go()
         self._page.locator("#summaryButton").click()
-        status = self._page.locator(".summary-status.is-loading")
-        self.assertEqual(status.text_content(), "生成中")
-        self.assertEqual(
-            status.evaluate("(el) => getComputedStyle(el, '::before').animationName"),
-            "summary-breathe",
-        )
+        self.assertEqual(self._page.locator(".summary-overlay").count(), 0)
+        self.assertTrue(self._page.locator("#summaryButton.summary-loading").count())
+        self.assertEqual(self._page.locator(".summary-button-label").text_content(), "生成中…")
         self._page.evaluate("window.releaseSummary()")
+        self._page.wait_for_selector("#summaryButton.summary-done", timeout=10000)
+        self.assertEqual(self._page.locator(".summary-button-label").text_content(), "阅读简报")
+        self._page.locator("#summaryButton").click()
         self._page.wait_for_selector(".summary-overview", timeout=10000)
-        self.assertEqual(status.count(), 0)
         self.assertTrue(self._page.locator(".summary-deep").is_visible())
         meta = self._page.locator(".summary-meta").first.text_content() or ""
         self.assertIn("基于 3 条新闻", meta)
