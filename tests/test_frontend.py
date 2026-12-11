@@ -355,8 +355,8 @@ class FrontendTests(unittest.TestCase):
         text = updated_el.text_content()
         self.assertIn("更新于", text)
 
-    def test_summary_modal_overview_and_meta(self):
-        """First click generates the brief; a second click opens the rendered modal."""
+    def test_summary_floating_panel_opens_on_first_click(self):
+        """The floating button opens the brief immediately; generation streams in place."""
         self._page.add_init_script("""
             const originalFetch = window.fetch.bind(window);
             const waitForSummary = new Promise((resolve) => { window.releaseSummary = resolve; });
@@ -367,13 +367,12 @@ class FrontendTests(unittest.TestCase):
         """)
         self._go()
         self._page.locator("#summaryButton").click()
-        self.assertEqual(self._page.locator(".summary-overlay").count(), 0)
+        self._page.wait_for_selector(".summary-overlay", timeout=5000)
+        self.assertEqual(self._page.locator("#summaryButton").get_attribute("aria-expanded"), "true")
         self.assertTrue(self._page.locator("#summaryButton.summary-loading").count())
         self.assertEqual(self._page.locator(".summary-button-label").text_content(), "生成中…")
         self._page.evaluate("window.releaseSummary()")
         self._page.wait_for_selector("#summaryButton.summary-done", timeout=10000)
-        self.assertEqual(self._page.locator(".summary-button-label").text_content(), "阅读简报")
-        self._page.locator("#summaryButton").click()
         self._page.wait_for_selector(".summary-overview", timeout=10000)
         self.assertTrue(self._page.locator(".summary-deep").is_visible())
         meta = self._page.locator(".summary-meta").first.text_content() or ""
@@ -384,6 +383,15 @@ class FrontendTests(unittest.TestCase):
             self._page.locator(".summary-section h3").all_text_contents(),
             ["今日概览", "深度分析"],
         )
+        # Floating window, not fullscreen: the card leaves margins around itself.
+        card = self._page.locator(".summary-card").bounding_box()
+        viewport = self._page.viewport_size
+        self.assertLess(card["width"], viewport["width"] - 16)
+        self.assertLess(card["height"], viewport["height"] - 16)
+        # Clicking the button again collapses the floating brief.
+        self._page.locator("#summaryButton").click()
+        self.assertEqual(self._page.locator(".summary-overlay").count(), 0)
+        self.assertEqual(self._page.locator("#summaryButton").get_attribute("aria-expanded"), "false")
 
 
 if __name__ == "__main__":

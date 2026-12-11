@@ -739,7 +739,18 @@ function buildColumnHead(meta) {
   const name = document.createElement("h2");
   name.id = "heading-" + meta.source;
   name.className = "column-name";
-  name.textContent = meta.label || "";
+
+  const jump = document.createElement("button");
+  jump.type = "button";
+  jump.className = "column-jump";
+  jump.textContent = meta.label || "";
+  jump.title = "回到顶部";
+  jump.setAttribute("aria-label", (meta.label || "") + "：回到顶部");
+  jump.addEventListener("click", () => {
+    const list = jump.closest(".column")?.querySelector(".column-list");
+    list?.scrollTo({ top: 0, behavior: scrollBehavior() });
+  });
+  name.append(jump);
   heading.append(name);
 
   if (meta.tagline) {
@@ -975,29 +986,6 @@ function scrollBehavior() {
 }
 
 // =========================================================================
-// Scroll-to-top button
-// =========================================================================
-
-function initScrollTop() {
-  const btn = document.createElement("button");
-  btn.className = "scroll-top";
-  btn.type = "button";
-  btn.innerHTML = "&#8593;";
-  btn.setAttribute("aria-label", "回到顶部");
-  btn.tabIndex = -1;
-  btn.addEventListener("click", () => {
-    $$(".column-list").forEach((list) => list.scrollTo({ top: 0, behavior: scrollBehavior() }));
-  });
-  document.body.appendChild(btn);
-
-  els.feed.addEventListener("scroll", () => {
-    const scrolled = $$(".column-list").some((list) => list.scrollTop > 600);
-    btn.classList.toggle("visible", scrolled);
-    btn.tabIndex = scrolled ? 0 : -1;
-  }, { capture: true, passive: true });
-}
-
-// =========================================================================
 // Scroll helpers
 // =========================================================================
 
@@ -1063,7 +1051,7 @@ function trapFocus(e) {
 }
 
 function mountOverlay(overlay) {
-  const background = [...document.querySelectorAll("body > header, body > main, .search-bar, .scroll-top")]
+  const background = [...document.querySelectorAll("body > header, body > main, .search-bar")]
     .filter((element) => !element.inert);
   focusStack.push({ previous: document.activeElement, background });
   background.forEach((element) => { element.inert = true; });
@@ -1078,12 +1066,16 @@ function unmountOverlay(overlay) {
   previous?.focus({ preventScroll: true });
 }
 
+let summaryPreviousFocus = null;
+
 function dismissSummaryModal() {
   if (summaryState.modal) {
-    unmountOverlay(summaryState.modal);
     summaryState.modal.remove();
     summaryState.modal = null;
     summaryState.waiting = false;
+    const previous = summaryPreviousFocus;
+    summaryPreviousFocus = null;
+    if (previous && previous.isConnected) previous.focus({ preventScroll: true });
     updateSummaryButton();
   }
 }
@@ -1233,12 +1225,13 @@ function buildSummaryModal() {
   const modal = document.createElement("div");
   modal.className = "summary-overlay";
   modal.setAttribute("role", "dialog");
-  modal.setAttribute("aria-modal", "true");
+  modal.setAttribute("aria-modal", "false");
   modal.setAttribute("aria-labelledby", "summary-title");
   summaryState.modal = modal;
+  summaryPreviousFocus = document.activeElement;
 
   modal.innerHTML = `
-    <div class="summary-card">
+    <div class="summary-card" id="summary-panel" tabindex="-1">
       <div class="summary-card-header">
         <div class="summary-heading">
           <h2 class="summary-title" id="summary-title">AI 要闻简报</h2>
@@ -1289,27 +1282,26 @@ function buildSummaryModal() {
       }, 1500);
     } catch { /* clipboard unavailable */ }
   });
-  modal.addEventListener("click", (e) => {
-    if (e.target === modal) dismissSummaryModal();
-  });
-
   document.body.appendChild(modal);
-  mountOverlay(modal);
-  close.focus();
+  modal.querySelector(".summary-card")?.focus({ preventScroll: true });
   syncThemeButton(modal.querySelector(".summary-theme"));
+  updateSummaryButton();
   refreshModalBody();
 
   return modal;
 }
 
 function onSummaryClick() {
-  // First click generates; only an already-generated brief opens the modal.
-  if (summaryState.text) {
-    buildSummaryModal();
+  // The floating button owns the brief: one click opens it (and starts
+  // generating when needed), another click collapses it.
+  if (summaryState.modal) {
+    dismissSummaryModal();
     return;
   }
-  if (summaryState.loading || summaryState.waiting) return;
-  startSummaryFetch();
+  buildSummaryModal();
+  if (!summaryState.text && !summaryState.loading && !summaryState.waiting) {
+    startSummaryFetch();
+  }
 }
 
 function updateSummaryButton() {
@@ -1319,14 +1311,18 @@ function updateSummaryButton() {
   btn.classList.toggle("summary-loading", busy);
   btn.classList.toggle("summary-done", Boolean(summaryState.text));
   btn.setAttribute("aria-busy", String(busy));
+  btn.setAttribute("aria-expanded", String(Boolean(summaryState.modal)));
+  const open = Boolean(summaryState.modal);
   const label = summaryState.waiting ? "等待生成…"
     : summaryState.loading ? "生成中…"
-      : summaryState.text ? "阅读简报"
-        : summaryState.error ? "重试简报" : "AI 简报";
+      : open ? "收起简报"
+        : summaryState.text ? "阅读简报"
+          : summaryState.error ? "重试简报" : "AI 简报";
   const accessible = summaryState.waiting ? "AI 简报等待读取新闻"
     : summaryState.loading ? "AI 简报生成中"
-      : summaryState.text ? "阅读 AI 简报"
-        : summaryState.error ? "重试生成 AI 简报" : "生成 AI 简报";
+      : open ? "收起 AI 简报"
+        : summaryState.text ? "阅读 AI 简报"
+          : summaryState.error ? "重试生成 AI 简报" : "生成 AI 简报";
   const labelEl = btn.querySelector(".summary-button-label");
   if (labelEl) labelEl.textContent = label;
   btn.setAttribute("aria-label", accessible);
@@ -1554,8 +1550,8 @@ function handleVimKey(e) {
     return;
   }
 
-  if (help || summaryState.modal) {
-    if (help && k === "?") toggleHelp();
+  if (help) {
+    if (k === "?") toggleHelp();
     return;
   }
   if (isTypingTarget(e.target) || (k === "Enter" && e.target.closest("button, a[href]"))) return;
@@ -1732,7 +1728,6 @@ export function init() {
   cacheElements();
   setupApiBridge();
   bindEvents();
-  initScrollTop();
   setTheme(state.theme);
   applyReadingSize();
   startLastUpdatedTimer();
