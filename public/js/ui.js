@@ -678,6 +678,12 @@ function observeCardsForTranslation() {
 // Rendering: Columns & skeletons
 // =========================================================================
 
+// Sources whose cards are normally text-only, so their skeleton shouldn't
+// reserve a 16:9 media block (avoids a big layout shift when cards arrive).
+const TEXT_ONLY_SOURCES = new Set([
+  "zhihu", "linux_do", "linux_do_top", "hupu_nba", "hupu_soccer", "hupu_lol",
+]);
+
 function renderColumnBody(column, animate = false) {
   const frag = document.createDocumentFragment();
   column.items.forEach((item, index) => {
@@ -695,7 +701,15 @@ function renderColumnBody(column, animate = false) {
       const skeleton = document.createElement("div");
       skeleton.className = "story-skeleton";
       skeleton.setAttribute("aria-hidden", "true");
-      skeleton.innerHTML = '<div class="skeleton-line w70 h18"></div><div class="skeleton-line w90"></div><div class="skeleton-line w40"></div>';
+      const mediaBlock = TEXT_ONLY_SOURCES.has(column.source) ? "" : '<div class="skeleton-media"></div>';
+      skeleton.innerHTML =
+        mediaBlock +
+        '<div class="skeleton-body">' +
+          '<div class="skeleton-line"></div>' +
+          '<div class="skeleton-line h18"></div>' +
+          '<div class="skeleton-line w100"></div>' +
+          '<div class="skeleton-line w70"></div>' +
+        '</div>';
       frag.append(skeleton);
     }
   } else {
@@ -832,12 +846,28 @@ function updateColumn(col, changed = true) {
   const top = list.scrollTop;
   const focused = list.contains(document.activeElement) ? document.activeElement.closest(".story") : null;
   const hadCards = cardsIn(column).length > 0;
-  for (const card of cardsIn(column)) lazyImageObserver?.unobserve(card);
-  list.replaceChildren(renderColumnBody(col, !hadCards));
-  list.scrollTop = top;
-  if (focused) {
-    const card = cardsIn(column).find((node) => node.dataset.itemId === focused.dataset.itemId);
-    (card?.querySelector(".title[href]") || list).focus({ preventScroll: true });
+  const hadSkeleton = Boolean(list.querySelector(".story-skeleton"));
+
+  const commit = () => {
+    for (const card of cardsIn(column)) lazyImageObserver?.unobserve(card);
+    list.replaceChildren(renderColumnBody(col, !hadCards));
+    list.scrollTop = top;
+    if (focused) {
+      const card = cardsIn(column).find((node) => node.dataset.itemId === focused.dataset.itemId);
+      (card?.querySelector(".title[href]") || list).focus({ preventScroll: true });
+    }
+  };
+
+  if (hadSkeleton && !prefersReducedMotion()) {
+    clearTimeout(list._swapTimer);
+    list.classList.add("is-skeleton-out");
+    list._swapTimer = setTimeout(() => {
+      list.classList.remove("is-skeleton-out");
+      commit();
+      list._swapTimer = null;
+    }, 120);
+  } else {
+    commit();
   }
 }
 

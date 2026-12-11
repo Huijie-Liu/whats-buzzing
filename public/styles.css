@@ -2373,3 +2373,194 @@ button, .category-tab, .icon-button, .title, .media {
   .title.is-swapping,
   .summary.is-swapping { transform: none; }
 }
+
+/* =========================================================================
+   18. LAYOUT & LOADING REFRESH
+   One spacing rhythm across topbar, columns, cards, and skeletons.
+   ========================================================================= */
+
+:root {
+  --gap-1: 4px;
+  --gap-2: 8px;
+  --gap-3: 12px;
+  --gap-4: 16px;
+  --gap-5: 24px;
+  --gap-feed: 14px;
+  --pad-column: 12px;
+  --pad-card: 16px;
+  --radius-card: 14px;
+  --radius-column: 16px;
+  --ease-spring: cubic-bezier(0.22, 0.9, 0.28, 1);
+  --skeleton-sheen: rgba(255, 255, 255, 0.55);
+  --skeleton-base: color-mix(in srgb, var(--soft) 52%, var(--line));
+  --col-width: clamp(292px, 23vw, 356px);
+}
+
+body.theme-dark {
+  --skeleton-sheen: rgba(255, 255, 255, 0.07);
+  --skeleton-base: color-mix(in srgb, var(--soft) 68%, var(--line));
+}
+
+/* ---- Topbar rhythm ---- */
+.topbar { --category-width: 460px; }
+.topbar-body {
+  gap: var(--gap-4);
+  padding: 12px clamp(14px, 1.8vw, 24px);
+}
+.brand h1 { font-size: clamp(19px, 1.2vw + 15px, 22px); }
+.actions { gap: 10px; }
+.summary-button { padding: 0 12px; }
+
+.category-tabs {
+  gap: 3px;
+  padding: 3px;
+  border-radius: 11px;
+}
+.category-tab {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+}
+
+/* ---- Feed & columns ---- */
+.shell {
+  width: min(1660px, calc(100% - 40px));
+  margin-top: var(--gap-feed);
+}
+.feed {
+  gap: var(--gap-feed);
+  padding-bottom: 10px;
+}
+.column {
+  border-radius: var(--radius-column);
+  box-shadow: 0 1px 2px rgba(25, 27, 31, 0.04);
+}
+.column-head {
+  min-height: 58px;
+  gap: 10px;
+  padding: 12px 14px 10px;
+}
+.column-heading { gap: 2px; }
+.column-name { font-size: var(--text-md); }
+.column-tagline { font-size: var(--text-xs); }
+.column-metrics { gap: 4px; }
+.column-list {
+  gap: 10px;
+  padding: var(--pad-column);
+}
+
+/* ---- Card rhythm ---- */
+.story {
+  border-radius: var(--radius-card);
+  box-shadow: 0 1px 3px rgba(25, 27, 31, 0.05);
+}
+.story-body {
+  padding: 14px var(--pad-card) 15px;
+}
+.story .card-kicker { margin-bottom: 3px; }
+.story .title {
+  margin-top: 2px;
+  line-height: 1.4;
+}
+.story .summary {
+  margin-top: 8px;
+  line-height: 1.62;
+}
+.story .links {
+  gap: 12px;
+  margin-top: 10px;
+}
+.story .media img { aspect-ratio: 16 / 9; }
+.column-empty {
+  margin: 0;
+  padding: 28px 12px;
+}
+
+/* ---- Skeleton matches the real card geometry ---- */
+.story-skeleton {
+  position: relative;
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--panel);
+  box-shadow: 0 1px 3px rgba(25, 27, 31, 0.04);
+}
+
+.skeleton-media {
+  aspect-ratio: 16 / 9;
+  background: var(--skeleton-base);
+}
+
+.skeleton-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px var(--pad-card) 16px;
+}
+
+.skeleton-line {
+  height: 12px;
+  border-radius: 6px;
+  background: var(--skeleton-base);
+  animation: none;
+
+  &.h18 { height: 18px; }
+  &.w100 { width: 100%; }
+  &.w90  { width: 90%; }
+  &.w70  { width: 70%; }
+  &.w40  { width: 40%; }
+}
+
+.story-skeleton .skeleton-body .skeleton-line:first-child { width: 42%; height: 10px; }
+
+.story-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(
+    100deg,
+    transparent 25%,
+    var(--skeleton-sheen) 50%,
+    transparent 75%
+  );
+  transform: translateX(-100%);
+  animation: skeleton-sweep 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes skeleton-sweep {
+  from { transform: translateX(-100%); }
+  to   { transform: translateX(100%); }
+}
+
+/* Crossfade skeleton → cards */
+.column-list.is-skeleton-out {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+/* ---- Mobile rhythm ---- */
+@media (max-width: 900px) {
+  .topbar-body {
+    gap: 8px;
+    padding: 10px 14px;
+  }
+  .actions { gap: 6px; }
+}
+
+@media (max-width: 540px) {
+  :root { --pad-column: 10px; --pad-card: 14px; --gap-feed: 10px; }
+  .brand h1 { font-size: 17px; }
+  .summary-button { padding: 0 8px; }
+  .shell { width: calc(100% - 20px); margin-top: 10px; }
+  .column-head { min-height: 56px; padding: 11px 12px 9px; }
+  .story-body { padding: 13px var(--pad-card) 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .story-skeleton::after { animation: none; opacity: 0; }
+  .column-list.is-skeleton-out { opacity: 1; transition: none; }
+}
