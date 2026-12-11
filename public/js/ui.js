@@ -36,6 +36,7 @@ function cacheElements() {
     summaryButton:  $("#summaryButton"),
     lastUpdated:    $("#lastUpdated"),
     feedStatus:     $("#feedStatus"),
+    loadBar:         $("#loadBar"),
     searchBar:      $("#searchBar"),
     searchInput:    $("#searchInput"),
     searchCount:    $("#searchCount"),
@@ -157,6 +158,56 @@ function renderCategoryTabs() {
 // Rendering: Article cards
 // =========================================================================
 
+function prefersReducedMotion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** Fade a text node out, swap its content, then fade it back in. */
+function swapText(element, apply) {
+  if (!element || !element.textContent.trim() || prefersReducedMotion()) {
+    apply();
+    return;
+  }
+  const token = String(Math.random());
+  element.dataset.swapToken = token;
+  element.classList.add("is-swapping");
+  setTimeout(() => {
+    if (element.dataset.swapToken !== token) return;
+    apply();
+    requestAnimationFrame(() => element.classList.remove("is-swapping"));
+  }, 80);
+}
+
+/** Give images a shimmer placeholder + blur-up reveal instead of a hard pop. */
+function setupImageReveal(node, media, img) {
+  media.classList.add("is-loading");
+  img.classList.remove("is-loaded");
+
+  const reveal = () => {
+    requestAnimationFrame(() => {
+      img.classList.add("is-loaded");
+      media.classList.remove("is-loading");
+      node.classList.add("image-ready");
+    });
+  };
+
+  if (img.complete && img.naturalWidth > 0) {
+    reveal();
+    return;
+  }
+
+  img.addEventListener("load", () => {
+    if (typeof img.decode === "function") {
+      img.decode().catch(() => {}).then(reveal);
+    } else {
+      reveal();
+    }
+  }, { once: true });
+  img.addEventListener("error", () => {
+    media.classList.remove("is-loading");
+  }, { once: true });
+}
+
 function renderArticle(item) {
   const node   = els.template.content.firstElementChild.cloneNode(true);
   const articleUrl = httpUrl(item.url);
@@ -186,6 +237,7 @@ function renderArticle(item) {
     img.src = imageUrl;
     img.alt = toText(item.title || "");
     img.decoding = "async";
+    setupImageReveal(node, media, img);
     img.onerror = () => {
       media.remove();
       node.classList.remove("has-image");
@@ -553,6 +605,7 @@ function applyLazyImage(node, imageUrl) {
   const item = findItemById(node.dataset.itemId);
   img.alt = item ? toText(item.title || "") : "";
   img.src = imageUrl;
+  setupImageReveal(node, media, img);
   img.onerror = () => {
     media.remove();
     node.classList.remove("has-image");
@@ -625,9 +678,16 @@ function observeCardsForTranslation() {
 // Rendering: Columns & skeletons
 // =========================================================================
 
-function renderColumnBody(column) {
+function renderColumnBody(column, animate = false) {
   const frag = document.createDocumentFragment();
-  column.items.forEach((item) => frag.append(renderArticle(item)));
+  column.items.forEach((item, index) => {
+    const node = renderArticle(item);
+    if (animate) {
+      node.classList.add("story-enter");
+      node.style.setProperty("--stagger", String(Math.min(index, 14)));
+    }
+    frag.append(node);
+  });
   if (column.items.length) return frag;
 
   if (state.pendingSources.has(column.source) && !state.sourceCounts.has(column.source)) {
@@ -704,7 +764,7 @@ function buildColumnElement(meta) {
   list.setAttribute("aria-label", meta.label + "文章");
   columnEl.append(buildColumnHead(meta), list);
   updateColumnStatus(columnEl);
-  list.append(renderColumnBody(meta));
+  list.append(renderColumnBody(meta, true));
   return columnEl;
 }
 
@@ -745,6 +805,7 @@ function renderFeedStatus() {
   if (!els.errorBox.hidden) els.feedError.textContent = message;
 
   els.feed.setAttribute("aria-busy", state.loading);
+  if (els.loadBar) els.loadBar.hidden = !state.loading;
   els.feedStatus.hidden = !state.loading;
   if (state.loading) {
     const complete = SOURCES.length - state.pendingSources.size;
@@ -770,8 +831,9 @@ function updateColumn(col, changed = true) {
   const list = column.querySelector(".column-list");
   const top = list.scrollTop;
   const focused = list.contains(document.activeElement) ? document.activeElement.closest(".story") : null;
+  const hadCards = cardsIn(column).length > 0;
   for (const card of cardsIn(column)) lazyImageObserver?.unobserve(card);
-  list.replaceChildren(renderColumnBody(col));
+  list.replaceChildren(renderColumnBody(col, !hadCards));
   list.scrollTop = top;
   if (focused) {
     const card = cardsIn(column).find((node) => node.dataset.itemId === focused.dataset.itemId);
@@ -852,10 +914,14 @@ function updateItemTranslation(itemId, field) {
   const element = node.querySelector("." + field);
   if (!element) return;
   const live = element.querySelector(".live-badge");
-  element.textContent = toText(item[field]);
-  if (live) element.append(live);
-  if (field === "summary") element.hidden = !item.summary;
-  if (item[field + "Original"]) element.title = item[field + "Original"];
+  const nextText = toText(item[field]);
+  const apply = () => {
+    element.textContent = nextText;
+    if (live) element.append(live);
+    if (field === "summary") element.hidden = !item.summary;
+    if (item[field + "Original"]) element.title = item[field + "Original"];
+  };
+  swapText(element, apply);
 }
 
 // =========================================================================
