@@ -4180,7 +4180,6 @@ body.theme-dark #feed .story.read {
 }
 .summary-fab:hover::after,
 .summary-fab.is-touching::after { opacity: 1; }
-.summary-fab > * { position: relative; z-index: 1; }
 body.theme-dark .summary-fab {
   border-color: rgba(255, 255, 255, 0.15);
   background: linear-gradient(160deg, rgba(48, 58, 72, 0.9), rgba(20, 26, 36, 0.6));
