@@ -21,6 +21,13 @@ import {
   translateVisible,
 } from './api.js';
 
+// Sources whose cards never render the summary (mirrors styles.css §14).
+// Their expand toggle can never appear, so we skip measuring their cards.
+const SUMMARY_HIDDEN_SOURCES = new Set([
+  "hn", "hupu_nba", "hupu_soccer", "hupu_lol",
+  "reuters", "google", "google_zh", "washingtonpost",
+]);
+
 // =========================================================================
 // DOM references (lazy — resolved after DOM ready)
 // =========================================================================
@@ -546,6 +553,9 @@ function renderArticle(item) {
   const summaryText = item.summary || "";
   summary.textContent = toText(summaryText);
   summary.hidden = !summaryText;
+  if (!summaryText || SUMMARY_HIDDEN_SOURCES.has(sourceKey)) {
+    node.dataset.noExpand = "1";
+  }
   if (item.summaryOriginal && item.summaryOriginal !== item.summary) {
     summary.title = item.summaryOriginal;
   }
@@ -951,8 +961,9 @@ function flushTranslationQueue() {
 function observeCardsForTranslation() {
   ensureTranslationObserver();
   translationObserver.disconnect();
+  const itemsById = new Map(state.items.map((item) => [item.id, item]));
   feedCards().forEach((node) => {
-    const item = findItemById(node.dataset.itemId);
+    const item = itemsById.get(node.dataset.itemId);
     if (item && !item._translateRequested && shouldTranslateSource(item.source)) {
       translationObserver.observe(node);
     }
@@ -973,9 +984,11 @@ function renderColumnBody(column, animate = false) {
   const frag = document.createDocumentFragment();
   column.items.forEach((item, index) => {
     const node = renderArticle(item);
-    if (animate) {
+    // Only the first screenful animates in. Cards below (and in off-screen
+    // columns) skip the work entirely and appear immediately when scrolled to.
+    if (animate && index < 12) {
       node.classList.add("story-enter");
-      node.style.setProperty("--stagger", String(Math.min(index, 14)));
+      node.style.setProperty("--stagger", String(index));
     }
     frag.append(node);
   });
@@ -1168,41 +1181,105 @@ function updateColumn(col, changed = true) {
 }
 
 // =========================================================================
-// Expand buttons (placed after layout so we can measure clamp overflow)
+// Expand buttons (measured per visible card, never the whole feed)
 // =========================================================================
 
-function addExpandButtons() {
-  requestAnimationFrame(() => {
-    $$(".story .summary").forEach((summary) => {
-      if (!summary.textContent.trim()) return;
-      const story = summary.closest(".story");
-      if (!story || story.querySelector(".expand-toggle")) return;
-      if (summary.scrollHeight <= summary.clientHeight + 1) return;
+// Earlier revisions measured every summary after every render. That forced a
+// synchronous layout of up to 300 cards — by far the largest main-thread cost
+// when switching categories or streaming translations. We now measure a card
+// only when it scrolls near the viewport, which also lets content-visibility
+// keep the off-screen cards out of layout and paint.
+let expandObserver = null;
+let expandTimer = null;
+const pendingExpandMeasures = new Set();
 
-      const btn = document.createElement("button");
-      btn.className = "expand-toggle";
-      btn.type = "button";
-      btn.textContent = "展开";
-      btn.setAttribute("aria-expanded", "false");
-      btn.addEventListener("click", () => {
-        const expanded = story.classList.toggle("expanded");
-        btn.setAttribute("aria-expanded", expanded);
-        btn.textContent = expanded ? "收起" : "展开";
-        btn.setAttribute("aria-expanded", String(expanded));
-      });
+// Reading scrollHeight forces layout. Doing that as each card scrolls into
+// view turns smooth scrolling into a slideshow, so measurements wait until
+// the user pauses.
+function queueExpandMeasure(story) {
+  if (!story.isConnected) return;
+  pendingExpandMeasures.add(story);
+  clearTimeout(expandTimer);
+  expandTimer = setTimeout(flushExpandQueue, 180);
+}
 
-      // Zhihu: expand in card-stats row
-      if (story.classList.contains("story-zhihu")) {
-        const stats = story.querySelector(".card-stats");
-        if (stats) { stats.appendChild(btn); return; }
-      }
+function flushExpandQueue() {
+  expandTimer = null;
+  for (const story of pendingExpandMeasures) {
+    if (story.isConnected) measureExpandToggle(story);
+  }
+  pendingExpandMeasures.clear();
+}
 
-      const links = story.querySelector(".links");
-      const disc  = links?.querySelector(".discussion");
-      if (disc) links.insertBefore(btn, disc);
-      else links?.appendChild(btn);
-    });
+function ensureExpandObserver() {
+  if (expandObserver || typeof IntersectionObserver === "undefined") return;
+  expandObserver = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      expandObserver.unobserve(entry.target);
+      queueExpandMeasure(entry.target);
+    }
+  }, { rootMargin: "300px 0px" });
+}
+
+function scheduleExpandButtons() {
+  ensureExpandObserver();
+  for (const story of els.feed.querySelectorAll(".story")) {
+    if (story.dataset.expandChecked === "1") continue;
+    if (story.dataset.noExpand === "1") continue;
+    story.dataset.expandChecked = "1";
+    if (expandObserver) expandObserver.observe(story);
+    else queueExpandMeasure(story);
+  }
+}
+
+/** Re-measure a card after its summary text changed (translation). */
+function recheckExpandToggle(story) {
+  if (!story?.isConnected || story.dataset.noExpand === "1") return;
+  if (story.classList.contains("expanded")) return;
+  story.dataset.expandChecked = "";
+  if (expandObserver) {
+    expandObserver.unobserve(story);
+    expandObserver.observe(story);
+  } else {
+    queueExpandMeasure(story);
+  }
+}
+
+function measureExpandToggle(story) {
+  if (story.dataset.noExpand === "1" || story.classList.contains("expanded")) return;
+  const summary = story.querySelector(".summary");
+  if (!summary || !summary.textContent.trim()) return;
+
+  const existing = story.querySelector(".expand-toggle");
+  if (summary.scrollHeight <= summary.clientHeight + 1) {
+    existing?.remove();
+    return;
+  }
+  if (existing) return;
+
+  const btn = document.createElement("button");
+  btn.className = "expand-toggle";
+  btn.type = "button";
+  btn.textContent = "展开";
+  btn.setAttribute("aria-expanded", "false");
+  btn.addEventListener("click", () => {
+    const expanded = story.classList.toggle("expanded");
+    btn.setAttribute("aria-expanded", expanded);
+    btn.textContent = expanded ? "收起" : "展开";
+    btn.setAttribute("aria-expanded", String(expanded));
   });
+
+  // Zhihu: expand in card-stats row
+  if (story.classList.contains("story-zhihu")) {
+    const stats = story.querySelector(".card-stats");
+    if (stats) { stats.appendChild(btn); return; }
+  }
+
+  const links = story.querySelector(".links");
+  const disc  = links?.querySelector(".discussion");
+  if (disc) links.insertBefore(btn, disc);
+  else links?.appendChild(btn);
 }
 
 // =========================================================================
@@ -1224,19 +1301,23 @@ function scheduleTranslationUpdate(itemId, field) {
 function flushTranslationUpdates() {
   translationRafId = null;
   const updates = pendingTranslations.splice(0);
+  if (!updates.length) return;
+
+  // Index once per frame instead of scanning the DOM and state for every
+  // streamed field.
+  const nodes = new Map();
+  for (const node of feedCards()) nodes.set(node.dataset.itemId, node);
+  const items = new Map(state.items.map((item) => [item.id, item]));
+
   for (const { itemId, field } of updates) {
-    updateItemTranslation(itemId, field);
+    const node = nodes.get(itemId);
+    const item = items.get(itemId);
+    if (node && item) updateItemTranslation(node, item, field);
   }
   if (state.searchQuery) applySearchFilter();
-  addExpandButtons();
 }
 
-function updateItemTranslation(itemId, field) {
-  const node = feedCards().find((n) => n.dataset.itemId === itemId);
-  if (!node) return;
-  const item = findItemById(itemId);
-  if (!item) return;
-
+function updateItemTranslation(node, item, field) {
   const element = node.querySelector("." + field);
   if (!element) return;
   const live = element.querySelector(".live-badge");
@@ -1244,7 +1325,12 @@ function updateItemTranslation(itemId, field) {
   const apply = () => {
     element.textContent = nextText;
     if (live) element.append(live);
-    if (field === "summary") element.hidden = !item.summary;
+    if (field === "summary") {
+      element.hidden = !item.summary;
+      // A translated summary can be longer or shorter; re-check the toggle
+      // only for this card, when it is visible.
+      recheckExpandToggle(node);
+    }
     if (item[field + "Original"]) element.title = item[field + "Original"];
   };
   swapText(element, apply);
@@ -1262,7 +1348,7 @@ export function render() {
 
 function refreshColumns() {
   applySearchFilter();
-  addExpandButtons();
+  scheduleExpandButtons();
   observeCardsForTranslation();
 }
 
