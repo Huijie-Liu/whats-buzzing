@@ -164,18 +164,22 @@ h1 {
   font-weight: 740;
 }
 
-.brand-copy {
+.brand-copy { min-width: 0; }
+
+.topbar-meta {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: flex-end;
+  gap: var(--space-xs);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
 }
 
 .last-updated,
 .feed-status {
   display: block;
-  padding-left: 10px;
-  border-left: 1px solid var(--line);
   color: var(--muted);
   font-size: var(--text-xs);
   white-space: nowrap;
@@ -2526,17 +2530,20 @@ body.theme-dark {
    19. COMPACT LAYOUT, ONE-LINE NAV, SPORTS CARDS & FLOATING BRIEF
    ========================================================================= */
 
-/* ---- Topbar: title and category tabs share one line ---- */
+/* ---- Topbar: brand left, segmented nav centered, meta right ---- */
 .topbar .topbar-body {
-  display: flex;
+  display: grid;
+  grid-template-areas: none;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 16px;
+  gap: 18px;
   width: 100%;
   margin: 0;
   padding: 8px clamp(12px, 1.5vw, 18px);
 }
 .brand {
-  flex: 0 1 auto;
+  grid-area: auto;
+  grid-column: 1;
   min-width: 0;
 }
 .brand h1 {
@@ -2552,37 +2559,48 @@ body.theme-dark {
   font-size: 0.72em;
   vertical-align: 0.08em;
 }
+.topbar-meta {
+  grid-column: 3;
+  justify-self: end;
+}
 .category-tabs {
-  flex: 0 0 auto;
+  grid-area: auto;
+  grid-column: 2;
+  justify-self: center;
   width: auto;
   max-width: 100%;
   min-width: 0;
-  margin-left: auto;
   display: flex;
-  justify-content: flex-end;
+  justify-content: center;
   gap: 2px;
   padding: 3px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--soft) 62%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
   overflow-x: auto;
 }
 .category-tab {
   flex: 0 0 auto;
-  min-width: 62px;
-  min-height: 32px;
-  padding: 0 14px;
-  border-radius: 8px;
-  font-weight: 560;
+  min-width: 58px;
+  min-height: 30px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-weight: 520;
 }
 .category-tab.active {
-  background: var(--accent-bg);
+  background: var(--panel);
   color: var(--accent-ink);
-  font-weight: 680;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-ink) 16%, transparent);
+  font-weight: 650;
+  box-shadow: 0 1px 2px rgba(25, 27, 31, 0.08),
+              inset 0 0 0 1px color-mix(in srgb, var(--accent-ink) 14%, transparent);
 }
 .category-tab:hover:not(.active) {
-  background: color-mix(in srgb, var(--soft) 62%, transparent);
+  background: color-mix(in srgb, var(--panel) 55%, transparent);
+  color: var(--ink);
+}
+body.theme-dark .category-tabs {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 /* ---- Denser feed and cards ---- */
@@ -2718,22 +2736,20 @@ body.theme-dark {
   box-shadow: 0 0 0 2px var(--panel);
 }
 
-@media (max-width: 900px) {
-  .topbar .topbar-body { gap: 8px; padding: 9px 14px; }
-  .brand { flex: 0 0 auto; }
+@media (max-width: 760px) {
+  .topbar .topbar-body {
+    display: flex;
+    gap: 14px;
+    padding: 8px 12px;
+  }
+  .brand { flex: 0 1 auto; }
   .brand h1 { overflow: hidden; text-overflow: ellipsis; }
-  .brand-copy { display: block; }
-  .last-updated,
-  .feed-status { margin-top: 2px; padding-left: 0; border-left: 0; }
+  .topbar-meta { display: none; }
   .category-tabs {
-    flex: 1 1 0;
-    width: auto;
-    max-width: 560px;
-    min-width: 0;
-    margin-left: 4px;
+    margin-left: auto;
     justify-content: flex-end;
   }
-  .category-tab { min-width: 58px; padding: 0 9px; }
+  .category-tab { min-width: 52px; padding: 0 10px; }
 }
 
 @media (max-width: 540px) {
@@ -2791,7 +2807,7 @@ body.theme-dark {
     border-radius: 14px;
   }
   .topbar .topbar-body {
-    gap: 6px;
+    gap: 14px;
     padding: 7px 8px;
   }
   .brand h1 { font-size: 16px; }
@@ -2803,12 +2819,11 @@ body.theme-dark {
     margin-left: 0;
     gap: 2px;
     overflow: visible;
-    justify-content: stretch;
   }
   .category-tab {
     flex: 1 1 0;
     min-width: 0;
-    min-height: 32px;
+    min-height: 30px;
     padding: 0 4px;
     font-size: 11.5px;
   }
