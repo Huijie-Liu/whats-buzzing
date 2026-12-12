@@ -553,23 +553,6 @@ h1 {
   font-size: var(--text-sm);
 }
 
-.column-count {
-  flex: 0 0 auto;
-  min-width: 22px;
-  height: 18px;
-  padding: 0 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--accent) 13%, transparent);
-  color: color-mix(in srgb, var(--accent) 70%, var(--ink));
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-weight: 700;
-  line-height: 1;
-}
-
 /* ---- Per-source mastheads ---- */
 
 /* Paper: serif editorial masthead */
@@ -733,11 +716,6 @@ h1 {
   color: rgba(244, 241, 234, 0.62);
 }
 
-.column[data-source="atlantic"] .column-count {
-  background: rgba(255, 255, 255, 0.14);
-  color: #f4f1ea;
-}
-
 /* Economist: the red plate */
 .column[data-source="economist"] .column-head {
   background: linear-gradient(180deg, #e02229 0%, #d71920 100%);
@@ -751,11 +729,6 @@ h1 {
 
 .column[data-source="economist"] .column-tagline {
   color: rgba(255, 255, 255, 0.76);
-}
-
-.column[data-source="economist"] .column-count {
-  background: rgba(255, 255, 255, 0.16);
-  color: #fff;
 }
 
 /* New Yorker: warm paper masthead */
@@ -3481,11 +3454,6 @@ body.theme-dark #feed .column-head {
 }
 .column-name { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
 .column-tagline { font-size: 10.5px; color: var(--muted); }
-.column-count {
-  background: rgba(255, 255, 255, 0.45);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
-}
-
 /* ---- Cards: thin neutral glass ---- */
 #feed .story {
   border: 1px solid rgba(255, 255, 255, 0.55);

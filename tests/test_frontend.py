@@ -239,7 +239,7 @@ class FrontendTests(unittest.TestCase):
         self.assertEqual(column.get_attribute("data-persona"), "tech")
         self.assertEqual(column.locator(".column-mark").text_content(), "Y")
         self.assertEqual(column.locator(".column-tagline").text_content(), "技术圈的风向标")
-        self.assertEqual(column.locator(".column-count").text_content(), "3")
+        self.assertEqual(column.locator(".column-count").count(), 0)
 
     def test_card_kicker_byline(self):
         """Cards surface real feed metadata (byline) instead of rank numerals."""

@@ -5,7 +5,7 @@
 import { $, $$, toText, formatRelativeTime, isLiveTitle, escapeHtml, httpUrl } from './utils.js';
 import {
   state, SOURCES, SOURCE_GROUPS,
-  activeGroupSources, sourceCount, setActiveGroup,
+  activeGroupSources, setActiveGroup,
   findItemById, markRead, sourceMeta,
   groupColumns,
   shouldTranslateSource,
@@ -1058,14 +1058,11 @@ function buildColumnHead(meta) {
     heading.append(tagline);
   }
 
-  const countEl = document.createElement("span");
-  countEl.className = "column-count";
-
   const time = document.createElement("time");
   time.className = "column-update";
   const stats = document.createElement("div");
   stats.className = "column-metrics";
-  stats.append(countEl, time);
+  stats.append(time);
   head.append(mark, heading, stats);
   return head;
 }
@@ -1096,14 +1093,8 @@ function updateColumnStatus(column) {
   const known = state.sourceCounts.has(key);
   const update = state.sourceUpdates.get(key);
   const stale = update?.stale || state.sourceErrors.has(key);
-  const count = column.querySelector(".column-count");
   const time = column.querySelector(".column-update");
 
-  count.hidden = !known;
-  if (known) {
-    count.textContent = sourceCount(key);
-    count.setAttribute("aria-label", count.textContent + " 篇文章");
-  }
   time.hidden = !update?.fetchedAt;
   if (update?.fetchedAt) {
     time.dateTime = update.fetchedAt;
