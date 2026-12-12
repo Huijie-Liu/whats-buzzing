@@ -153,27 +153,6 @@ function navMetrics() {
   return { nav, glider, tabs, navRect, border };
 }
 
-function setSpecular(el, e) {
-  if (!el) return;
-  const rect = el.getBoundingClientRect();
-  el.style.setProperty("--gx", `${((e.clientX - rect.left) / rect.width) * 100}%`);
-  el.style.setProperty("--gy", `${((e.clientY - rect.top) / rect.height) * 100}%`);
-}
-
-function attachSpecular(el) {
-  if (!el || el.dataset.specular) return;
-  el.dataset.specular = "1";
-  el.addEventListener("pointermove", (e) => setSpecular(el, e));
-  el.addEventListener("pointerdown", (e) => {
-    setSpecular(el, e);
-    el.classList.add("is-touching");
-  });
-  const clear = () => el.classList.remove("is-touching");
-  el.addEventListener("pointerup", clear);
-  el.addEventListener("pointercancel", clear);
-  el.addEventListener("pointerleave", clear);
-}
-
 function updateCategoryGlider() {
   if (navDrag.pointerId !== null) return;
   const m = navMetrics();
@@ -238,17 +217,14 @@ function setupCategoryDrag() {
     if (!m) return;
     const active = m.nav.querySelector(".category-tab.active");
     if (!active) return;
-    setSpecular(nav, e);
     navDrag.pointerId = e.pointerId;
     navDrag.startX = e.clientX;
     navDrag.startLeft = active.getBoundingClientRect().left - m.navRect.left - m.border;
     navDrag.moved = false;
     navDrag.dragging = false;
-    nav.classList.add("is-touching");
   });
 
   nav.addEventListener("pointermove", (e) => {
-    setSpecular(nav, e);
     if (navDrag.pointerId !== e.pointerId) return;
     const dx = e.clientX - navDrag.startX;
     if (!navDrag.dragging && Math.abs(dx) > 4) {
@@ -282,21 +258,17 @@ function setupCategoryDrag() {
 
   nav.addEventListener("pointerup", (e) => finishNavDrag(e));
   nav.addEventListener("pointercancel", (e) => finishNavDrag(e, true));
-  nav.addEventListener("pointerleave", () => nav.classList.remove("is-touching"));
-  nav.addEventListener("pointerup", () => nav.classList.remove("is-touching"));
 
   // If the pointer is released outside the dock before a drag starts, the
   // nav never sees pointerup; reset so the next drag isn't blocked.
   const resetLoosePointer = (e) => {
     if (navDrag.pointerId !== e.pointerId || navDrag.dragging) return;
     navDrag.pointerId = null;
-    nav.classList.remove("is-touching");
     updateCategoryGlider();
   };
   document.addEventListener("pointerup", resetLoosePointer, true);
   document.addEventListener("pointercancel", resetLoosePointer, true);
   nav.addEventListener("click", (e) => {
-    nav.classList.remove("is-touching");
     if (!navDrag.suppressClick) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1568,7 +1540,6 @@ function buildSummaryModal() {
     if (e.target === modal) dismissSummaryModal();
   });
   document.body.appendChild(modal);
-  attachSpecular(modal.querySelector(".summary-card"));
   modal.querySelector(".summary-card")?.focus({ preventScroll: true });
   updateSummaryButton();
   refreshModalBody();
@@ -2011,7 +1982,6 @@ function stopLastUpdatedTimer() {
 
 export function init() {
   cacheElements();
-  attachSpecular(els.summaryButton);
   setupApiBridge();
   bindEvents();
   setTheme(state.theme);
