@@ -225,11 +225,12 @@ function expandMedia(media) {
   media.classList.add("is-expanding");
   media.style.height = "0px";
   media.style.opacity = "0";
+  media.style.willChange = "height";
   void media.offsetHeight;
 
   requestAnimationFrame(() => {
     media.style.transition =
-      "height 560ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease";
+      "height 600ms cubic-bezier(0.16, 1, 0.3, 1), opacity 160ms ease";
     media.style.height = `${target}px`;
     media.style.opacity = "1";
   });
@@ -243,6 +244,7 @@ function expandMedia(media) {
     media.style.height = "";
     media.style.opacity = "";
     media.style.transition = "";
+    media.style.willChange = "";
   };
   const onEnd = (e) => {
     if (e.propertyName === "height") cleanup();
