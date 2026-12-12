@@ -3047,24 +3047,20 @@ body.theme-dark #feed .story-skeleton {
 .summary-card {
   border: 1px solid rgba(255, 255, 255, 0.72);
   border-radius: 26px;
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.84), rgba(255, 255, 255, 0.52));
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.97), rgba(255, 255, 255, 0.9));
   box-shadow:
     inset 0 1px 0 #fff,
     inset 0 -1px 0 rgba(255, 255, 255, 0.25),
     0 40px 100px rgba(40, 54, 78, 0.28);
-  backdrop-filter: blur(30px) saturate(1.7);
-  -webkit-backdrop-filter: blur(30px) saturate(1.7);
 }
 .summary-card-header {
   border-bottom-color: rgba(255, 255, 255, 0.5);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.4), transparent);
 }
 .summary-overlay {
-  background: rgba(255, 255, 255, 0.04);
-  backdrop-filter: blur(2.5px) saturate(1.1);
-  -webkit-backdrop-filter: blur(2.5px) saturate(1.1);
+  background: rgba(15, 20, 28, 0.3);
 }
-body.theme-dark .summary-overlay { background: rgba(5, 8, 12, 0.22); }
+body.theme-dark .summary-overlay { background: rgba(0, 0, 0, 0.5); }
 body.theme-dark .summary-card {
   border-color: rgba(255, 255, 255, 0.14);
   background: linear-gradient(165deg, rgba(36, 45, 57, 0.9), rgba(18, 23, 30, 0.72));
@@ -3557,27 +3553,23 @@ body.theme-dark #feed .story:not(.read):not(.selected):hover {
 .summary-card {
   border: 1px solid rgba(255, 255, 255, 0.7);
   border-radius: 28px;
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.5));
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.97), rgba(255, 255, 255, 0.9));
   box-shadow:
     inset 0 1px 0 #fff,
     inset 0 -1px 0 rgba(255, 255, 255, 0.25),
     0 40px 100px rgba(20, 30, 50, 0.3);
-  backdrop-filter: blur(34px) saturate(1.9);
-  -webkit-backdrop-filter: blur(34px) saturate(1.9);
   corner-shape: squircle;
 }
 .summary-card-header { border-bottom-color: rgba(255, 255, 255, 0.5); }
 .summary-title { font-weight: 700; }
 .summary-overlay {
-  background: rgba(255, 255, 255, 0.03);
-  backdrop-filter: blur(4px) saturate(1.1);
-  -webkit-backdrop-filter: blur(4px) saturate(1.1);
+  background: rgba(15, 20, 28, 0.3);
 }
 body.theme-dark .summary-card {
   border-color: rgba(255, 255, 255, 0.14);
-  background: linear-gradient(165deg, rgba(36, 45, 57, 0.9), rgba(18, 23, 30, 0.72));
+  background: linear-gradient(165deg, rgba(36, 45, 57, 0.97), rgba(18, 23, 30, 0.94));
 }
-body.theme-dark .summary-overlay { background: rgba(0, 0, 0, 0.25); }
+body.theme-dark .summary-overlay { background: rgba(0, 0, 0, 0.5); }
 
 /* ---- Controls ---- */
 .summary-fab {
@@ -3823,78 +3815,14 @@ body.theme-dark {
   --glass-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), 0 2px 10px rgba(0, 0, 0, 0.4);
 }
 
-/* ---- Base canvas + animated color field ---- */
+/* ---- Base canvas: quiet neutral wash, no animated color field ---- */
 body {
-  background: #eef2ff;
+  background: linear-gradient(180deg, #f6f7f9 0%, #eef1f5 55%, #f2f3f5 100%);
 }
 body.theme-dark {
-  background: #05070d;
-}
-.ambient {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  pointer-events: none;
-  contain: strict;
-}
-.ambient i {
-  position: absolute;
-  display: block;
-  border-radius: 50%;
-  /* The radial gradients are already soft. The old blur(80px) bought no
-     visible difference but forced several viewport-sized layers to be
-     rasterized, which competes with the glass surfaces during scrolling. */
-  opacity: 0.72;
-  will-change: transform;
-}
-.ambient i:nth-child(1) {
-  width: 76vmax;
-  height: 76vmax;
-  left: -26vmax;
-  top: -34vmax;
-  background: radial-gradient(circle, #2f7bff 0%, rgba(47, 123, 255, 0) 68%);
-  animation: ambient-a 26s ease-in-out infinite alternate;
-}
-.ambient i:nth-child(2) {
-  width: 64vmax;
-  height: 64vmax;
-  right: -24vmax;
-  top: -12vmax;
-  background: radial-gradient(circle, #8b3dff 0%, rgba(139, 61, 255, 0) 68%);
-  animation: ambient-b 32s ease-in-out infinite alternate;
-}
-.ambient i:nth-child(3) {
-  width: 58vmax;
-  height: 58vmax;
-  left: 22vmax;
-  bottom: -32vmax;
-  background: radial-gradient(circle, #ff3d93 0%, rgba(255, 61, 147, 0) 68%);
-  animation: ambient-c 29s ease-in-out infinite alternate;
-}
-.ambient i:nth-child(4) {
-  width: 44vmax;
-  height: 44vmax;
-  right: 10vmax;
-  bottom: -18vmax;
-  background: radial-gradient(circle, #00c8b4 0%, rgba(0, 200, 180, 0) 68%);
-  animation: ambient-d 34s ease-in-out infinite alternate;
-}
-body.theme-dark .ambient i { opacity: 0.5; }
-@keyframes ambient-a {
-  to { transform: translate3d(10vmax, 8vmax, 0) scale(1.12); }
-}
-@keyframes ambient-b {
-  to { transform: translate3d(-8vmax, 10vmax, 0) scale(1.15); }
-}
-@keyframes ambient-c {
-  to { transform: translate3d(8vmax, -6vmax, 0) scale(1.1); }
-}
-@keyframes ambient-d {
-  to { transform: translate3d(-10vmax, -8vmax, 0) scale(1.18); }
+  background: linear-gradient(180deg, #0c0f14 0%, #090b0f 100%);
 }
 
-/* Content sits above the drifting color field */
 .shell,
 .search-bar {
   position: relative;
@@ -4220,13 +4148,11 @@ body.theme-dark .summary-fab {
 
 /* ---- Motion / transparency fallbacks for the dock ---- */
 @media (prefers-reduced-motion: reduce) {
-  .ambient i,
   .category-tabs,
   .category-glider { animation: none; }
   .category-glider { transition: none; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .ambient { display: none; }
   .category-tabs,
   .category-glider,
   .summary-fab,
@@ -4352,22 +4278,24 @@ body.theme-dark .category-glider {
 #categoryTabs.is-dragging .category-tab.active:not(.is-near) { color: var(--muted); }
 #categoryTabs.is-dragging .category-tab.is-near { color: var(--accent-ink); }
 
-/* One-layer brief card */
+/* One-layer brief card — opaque enough to read without a backdrop blur */
 .summary-card {
-  background: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.97);
   border: 1px solid rgba(255, 255, 255, 0.65);
   box-shadow: 0 30px 80px rgba(10, 20, 40, 0.28);
 }
 .summary-card-header {
   background: none;
-  border-bottom-color: rgba(255, 255, 255, 0.35);
+  border-bottom-color: rgba(15, 23, 42, 0.08);
 }
 body.theme-dark .summary-card {
-  background: rgba(24, 30, 38, 0.82);
+  background: rgba(24, 30, 38, 0.97);
   border-color: rgba(255, 255, 255, 0.14);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
 }
-body.theme-dark .summary-card-header { border-bottom-color: rgba(255, 255, 255, 0.08); }
+body.theme-dark .summary-card-header {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
 
 /* Floating AI orb, bottom-right */
 .summary-fab {
@@ -4397,10 +4325,6 @@ body.theme-dark .summary-fab {
   border-color: rgba(255, 255, 255, 0.16);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
 }
-
-/* Three color fields instead of four */
-.ambient i:nth-child(4) { display: none; }
-.ambient i { opacity: 0.62; }
 
 @media (max-width: 600px) {
   .shell {

@@ -1586,8 +1586,23 @@ function scheduleSummaryDraft() {
   if (!summaryState.modal || summaryFrame !== null) return;
   summaryFrame = requestAnimationFrame(() => {
     summaryFrame = null;
-    if (summaryState.loading) refreshModalBody();
+    if (summaryState.loading) updateSummaryDraft();
   });
+}
+
+/** Streaming chunks only grow one text node. Rebuilding the whole brief's
+ *  HTML on every frame made the panel stutter as tokens arrived. */
+function updateSummaryDraft() {
+  const modal = summaryState.modal;
+  if (!modal) return;
+  const body = modal.querySelector(".summary-card-body");
+  const textEl = body.querySelector(".summary-text.streaming");
+  const textNode = textEl?.firstChild;
+  if (!textNode || textNode.nodeType !== Node.TEXT_NODE) {
+    refreshModalBody();
+    return;
+  }
+  textNode.nodeValue = summaryState.draft;
 }
 
 function refreshModalBody() {
