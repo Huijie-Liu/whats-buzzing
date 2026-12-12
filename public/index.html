@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>What's Buzzing — 多源新闻聚合</title>
     <meta name="description" content="What's Buzzing — 多源新闻聚合，AI 翻译与要闻总结。追踪 Hacker News、知乎、路透社、BBC、彭博社等 18 个来源的热门内容。" />
-    <meta name="theme-color" content="#fcfbf8" />
+    <meta name="theme-color" content="#f2f2f7" />
     <meta property="og:title" content="What's Buzzing" />
     <meta property="og:description" content="多源新闻聚合，AI 翻译与要闻总结" />
     <meta property="og:type" content="website" />
@@ -15,14 +15,6 @@
     <meta name="twitter:description" content="多源新闻聚合，AI 翻译与要闻总结" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="manifest" href="/manifest.json" />
-
-    <!-- Typography: Lora for editorial English headings -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..740;1,400..740&display=swap"
-      rel="stylesheet"
-    />
 
     <link rel="stylesheet" href="./styles.css" />
 
@@ -43,17 +35,24 @@
     <header class="topbar" id="topbar">
       <div class="topbar-body">
         <div class="brand">
+          <span class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 2.4l2.53 6.1 6.57.55-4.99 4.29 1.5 6.43L12 16.37l-5.61 3.4 1.5-6.43-4.99-4.29 6.57-.55L12 2.4z"/>
+            </svg>
+          </span>
           <div class="brand-copy">
-            <h1><span class="brand-long">What's Buzzing</span><span class="brand-short">Buzzing</span></h1>
+            <span class="brand-eyebrow">Today's Briefing</span>
+            <div class="brand-line">
+              <h1><span class="brand-long">What's Buzzing</span><span class="brand-short">Buzzing</span></h1>
+              <div class="brand-meta">
+                <time id="lastUpdated" class="last-updated" hidden></time>
+                <span id="feedStatus" class="feed-status" role="status" hidden></span>
+              </div>
+            </div>
           </div>
         </div>
 
         <nav id="categoryTabs" class="category-tabs" aria-label="新闻类别"></nav>
-
-        <div class="topbar-meta">
-          <time id="lastUpdated" class="last-updated" hidden></time>
-          <span id="feedStatus" class="feed-status" role="status" hidden></span>
-        </div>
 
       </div>
       <div id="loadBar" class="load-bar" hidden aria-hidden="true"><span></span></div>

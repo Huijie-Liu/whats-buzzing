@@ -28,6 +28,7 @@ import {
 let els = {};
 function cacheElements() {
   els = {
+    topbarBody:    $(".topbar-body"),
     categoryTabs:  $("#categoryTabs"),
     feed:           $("#feed"),
     theme:          $("#themeButton"),
@@ -75,7 +76,7 @@ export function setTheme(theme) {
   state.theme = next;
   localStorage.setItem("themeMode", state.theme);
   document.body.classList.toggle("theme-dark", state.theme === "dark");
-  $('meta[name="theme-color"]').content = state.theme === "dark" ? "#13161a" : "#fcfbf8";
+  $('meta[name="theme-color"]').content = state.theme === "dark" ? "#05060a" : "#f2f2f7";
   syncThemeButton(els.theme);
   if (changed && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     document.body.classList.add("theme-transition");
@@ -124,25 +125,86 @@ function cycleReadingSize() {
 // Rendering: Category tabs
 // =========================================================================
 
+const CATEGORY_ICONS = {
+  hot: '<path d="M12 3c1.3 2.9-.6 4.5-.6 6.4 0 1.3 1 2.2 2.2 2.2 2 0 3.2-1.5 3.2-3.4 1.9 1.8 3.2 4.2 3.2 6.8a8 8 0 1 1-16 0c0-4.1 3-6.4 5.2-8.6C10.8 4.9 11.8 4 12 3z"/>',
+  general: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+  business: '<path d="M4 19V5M4 19h16"/><path d="M7 15l4-4 3 3 5-6"/>',
+  tech: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
+  sports: '<path d="M8 4h8v4a4 4 0 0 1-8 0V4z"/><path d="M8 6H5v2a3 3 0 0 0 3 3M16 6h3v2a3 3 0 0 1-3 3M12 12v5M9 21h6"/>',
+};
+
+let categoryResizeObserver = null;
+
+function updateCategoryGlider() {
+  const tabs = els.categoryTabs;
+  const glider = tabs?.querySelector(".category-glider");
+  const active = tabs?.querySelector(".category-tab.active");
+  if (!glider || !active) return;
+  const navRect = tabs.getBoundingClientRect();
+  const btnRect = active.getBoundingClientRect();
+  if (!btnRect.width) return;
+  const border = parseFloat(getComputedStyle(tabs).borderLeftWidth) || 0;
+  glider.style.width = `${btnRect.width}px`;
+  glider.style.transform = `translateX(${btnRect.left - navRect.left - border}px)`;
+}
+
+function observeCategoryLayout() {
+  if (!categoryResizeObserver && typeof ResizeObserver !== "undefined") {
+    categoryResizeObserver = new ResizeObserver(() => updateCategoryGlider());
+    categoryResizeObserver.observe(els.categoryTabs);
+  }
+  document.fonts?.ready.then(() => updateCategoryGlider());
+}
+
+const bottomNavQuery = window.matchMedia("(max-width: 600px)");
+
+/** Mobile uses a floating bottom tab bar. The nav must leave the frosted
+ *  topbar (which clips fixed descendants) to become viewport-fixed. */
+function placeCategoryNav() {
+  const nav = els.categoryTabs;
+  if (!nav) return;
+  const target = bottomNavQuery.matches ? document.body : els.topbarBody;
+  if (target && nav.parentElement !== target) target.appendChild(nav);
+  requestAnimationFrame(updateCategoryGlider);
+}
+
+function buildCategoryIcon(key) {
+  const icon = document.createElement("span");
+  icon.className = "category-icon";
+  icon.setAttribute("aria-hidden", "true");
+  icon.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${CATEGORY_ICONS[key] || CATEGORY_ICONS.general}</svg>`;
+  return icon;
+}
+
 function renderCategoryTabs() {
-  if (!els.categoryTabs.childElementCount) {
+  const tabs = els.categoryTabs;
+  if (!tabs.querySelector(".category-tab")) {
     for (const group of SOURCE_GROUPS) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "category-tab";
       button.dataset.group = group.key;
-      button.textContent = group.label;
+      const label = document.createElement("span");
+      label.className = "category-tab-label";
+      label.textContent = group.label;
+      button.append(buildCategoryIcon(group.key), label);
       button.addEventListener("click", () => {
         if (state.activeGroup !== group.key) switchGroupWithState(group.key);
       });
-      els.categoryTabs.append(button);
+      tabs.append(button);
     }
+    const glider = document.createElement("span");
+    glider.className = "category-glider";
+    glider.setAttribute("aria-hidden", "true");
+    tabs.prepend(glider);
+    observeCategoryLayout();
   }
-  for (const button of els.categoryTabs.children) {
+  for (const button of tabs.querySelectorAll(".category-tab")) {
     const active = button.dataset.group === state.activeGroup;
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", active);
   }
+  requestAnimationFrame(updateCategoryGlider);
 }
 
 // =========================================================================
@@ -1157,8 +1219,9 @@ function trapFocus(e) {
 }
 
 function mountOverlay(overlay) {
-  const background = [...document.querySelectorAll("body > header, body > main, .search-bar")]
-    .filter((element) => !element.inert);
+  const background = [...document.querySelectorAll(
+    "body > header, body > main, body > .category-tabs, body > .summary-fab, .search-bar"
+  )].filter((element) => !element.inert);
   focusStack.push({ previous: document.activeElement, background });
   background.forEach((element) => { element.inert = true; });
   overlay.tabIndex = -1;
@@ -1766,6 +1829,7 @@ function bindEvents() {
 
   // Keyboard
   document.addEventListener("keydown", handleVimKey);
+  bottomNavQuery.addEventListener("change", placeCategoryNav);
 }
 
 // =========================================================================
@@ -1802,6 +1866,7 @@ function stopLastUpdatedTimer() {
 
 export function init() {
   cacheElements();
+  placeCategoryNav();
   setupApiBridge();
   bindEvents();
   setTheme(state.theme);
