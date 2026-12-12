@@ -188,13 +188,9 @@ function setupImageReveal(node, media, img, onReveal) {
     return;
   }
 
-  img.addEventListener("load", () => {
-    if (typeof img.decode === "function") {
-      img.decode().catch(() => {}).then(reveal);
-    } else {
-      reveal();
-    }
-  }, { once: true });
+  // Reveal as soon as the bitmap is available. Waiting on decode() can hang
+  // for cross-origin images in some browsers, leaving the photo invisible.
+  img.addEventListener("load", reveal, { once: true });
   img.addEventListener("error", () => {
     media.classList.remove("is-loading");
   }, { once: true });
@@ -591,7 +587,7 @@ function ensureLazyImageObserver() {
       if (!url) return;
       loadLazyImage(node, url);
     });
-  }, { rootMargin: "400px" });
+  }, { rootMargin: "1200px" });
 }
 
 function scheduleLazyImage(node, articleUrl) {
@@ -648,7 +644,7 @@ function applyLazyImage(node, imageUrl) {
   let img = media.querySelector("img");
   if (!img) {
     img = document.createElement("img");
-    img.loading = "lazy";
+    img.loading = "eager";
     img.decoding = "async";
     img.alt = "";
     media.appendChild(img);
