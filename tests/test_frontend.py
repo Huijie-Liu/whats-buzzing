@@ -307,32 +307,41 @@ class FrontendTests(unittest.TestCase):
         help_modal = self._page.locator(".kbd-help")
         self.assertTrue(help_modal.is_visible())
 
-    def test_header_actions_and_responsive_nav(self):
-        """Summary floats; nav is inline on desktop and a bottom bar on phones."""
+    def test_dock_nav_and_responsive_layout(self):
+        """The header is gone; a floating dock carries navigation at all sizes."""
         self._go()
-        self.assertEqual(self._page.locator(".topbar .actions button").count(), 0)
+        self.assertEqual(self._page.locator(".topbar").count(), 0)
         self.assertTrue(self._page.locator(".summary-fab").is_visible())
-        self.assertEqual(self._page.locator("#sourceNav").count(), 0)
         self.assertTrue(self._page.locator(".category-glider").count())
 
         tabs = self._page.locator("#categoryTabs")
-        brand = self._page.locator(".brand")
         for width in (320, 393, 768, 900, 901, 1440, 1920):
             with self.subTest(width=width):
                 self._page.set_viewport_size({"width": width, "height": 800})
                 self._page.wait_for_timeout(120)
                 tb = tabs.bounding_box()
-                bb = brand.bounding_box()
                 self.assertIsNotNone(tb)
-                self.assertIsNotNone(bb)
                 self.assertLessEqual(tb["x"] + tb["width"], width + 1)
+                self.assertGreater(tb["y"], 800 - 180)
                 if width <= 600:
-                    # Floating bottom tab bar
-                    self.assertGreater(tb["y"], 800 - 140)
                     self.assertGreaterEqual(tb["width"], width - 30)
-                else:
-                    # Inline segmented control in the header
-                    self.assertLess(tb["y"], bb["y"] + bb["height"])
+
+    def test_dock_drag_switch(self):
+        """Dragging the glass dock horizontally switches categories on release."""
+        self._go()
+        tabs = self._page.locator(".category-tab")
+        first = tabs.nth(0).bounding_box()
+        target = tabs.nth(3).bounding_box()
+        self.assertIsNotNone(first)
+        self.assertIsNotNone(target)
+        y = first["y"] + first["height"] / 2
+        self._page.mouse.move(first["x"] + first["width"] / 2, y)
+        self._page.mouse.down()
+        self._page.mouse.move(target["x"] + target["width"] / 2, y, steps=16)
+        self._page.mouse.up()
+        self._page.wait_for_timeout(600)
+        active = self._page.locator(".category-tab.active").text_content() or ""
+        self.assertIn("科技", active)
 
     def test_search_filter(self):
         """Search filters cards by title."""
@@ -356,11 +365,13 @@ class FrontendTests(unittest.TestCase):
         self.assertTrue(search_input.is_hidden())
 
     def test_last_updated_display(self):
-        """After feed loads, the updated timestamp is visible."""
+        """After feed loads, the timestamp is populated for assistive tech."""
         self._go()
-        updated_el = self._page.locator("#lastUpdated")
-        self.assertFalse(updated_el.is_hidden())
-        text = updated_el.text_content()
+        self._page.wait_for_function(
+            "() => (document.querySelector('#lastUpdated')?.textContent || '').includes('更新于')",
+            timeout=10000,
+        )
+        text = self._page.locator("#lastUpdated").text_content() or ""
         self.assertIn("更新于", text)
 
     def test_summary_floating_panel_opens_on_first_click(self):

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>What's Buzzing — 多源新闻聚合</title>
     <meta name="description" content="What's Buzzing — 多源新闻聚合，AI 翻译与要闻总结。追踪 Hacker News、知乎、路透社、BBC、彭博社等 18 个来源的热门内容。" />
-    <meta name="theme-color" content="#f2f2f7" />
+    <meta name="theme-color" content="#eef2ff" />
     <meta property="og:title" content="What's Buzzing" />
     <meta property="og:description" content="多源新闻聚合，AI 翻译与要闻总结" />
     <meta property="og:type" content="website" />
@@ -27,36 +27,16 @@
     </script>
   </head>
   <body>
+    <div class="ambient" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
     <a class="skip-link" href="#feed">跳到新闻流</a>
 
-    <!-- ============================================================
-    TOPBAR — brand + category tabs (one line)
-    ============================================================ -->
-    <header class="topbar" id="topbar">
-      <div class="topbar-body">
-        <div class="brand">
-          <span class="brand-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12 2.4l2.53 6.1 6.57.55-4.99 4.29 1.5 6.43L12 16.37l-5.61 3.4 1.5-6.43-4.99-4.29 6.57-.55L12 2.4z"/>
-            </svg>
-          </span>
-          <div class="brand-copy">
-            <span class="brand-eyebrow">Today's Briefing</span>
-            <div class="brand-line">
-              <h1><span class="brand-long">What's Buzzing</span><span class="brand-short">Buzzing</span></h1>
-              <div class="brand-meta">
-                <time id="lastUpdated" class="last-updated" hidden></time>
-                <span id="feedStatus" class="feed-status" role="status" hidden></span>
-              </div>
-            </div>
-          </div>
-        </div>
+    <div id="loadBar" class="load-bar" hidden aria-hidden="true"><span></span></div>
 
-        <nav id="categoryTabs" class="category-tabs" aria-label="新闻类别"></nav>
-
-      </div>
-      <div id="loadBar" class="load-bar" hidden aria-hidden="true"><span></span></div>
-    </header>
+    <div class="sr-status" aria-live="polite">
+      <time id="lastUpdated" class="last-updated" hidden></time>
+      <span id="feedStatus" class="feed-status" role="status" hidden></span>
+    </div>
 
     <button
       id="summaryButton"
@@ -112,6 +92,8 @@
       </div>
       <section id="feed" class="feed" aria-label="新闻列表" tabindex="-1"></section>
     </main>
+
+    <nav id="categoryTabs" class="category-tabs" aria-label="新闻类别"></nav>
 
     <!-- ============================================================
     TEMPLATE — article card (cloned by JS renderer)

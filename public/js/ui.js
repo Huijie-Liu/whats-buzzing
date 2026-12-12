@@ -28,7 +28,6 @@ import {
 let els = {};
 function cacheElements() {
   els = {
-    topbarBody:    $(".topbar-body"),
     categoryTabs:  $("#categoryTabs"),
     feed:           $("#feed"),
     theme:          $("#themeButton"),
@@ -76,7 +75,7 @@ export function setTheme(theme) {
   state.theme = next;
   localStorage.setItem("themeMode", state.theme);
   document.body.classList.toggle("theme-dark", state.theme === "dark");
-  $('meta[name="theme-color"]').content = state.theme === "dark" ? "#05060a" : "#f2f2f7";
+  $('meta[name="theme-color"]').content = state.theme === "dark" ? "#05070d" : "#eef2ff";
   syncThemeButton(els.theme);
   if (changed && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     document.body.classList.add("theme-transition");
@@ -135,17 +134,174 @@ const CATEGORY_ICONS = {
 
 let categoryResizeObserver = null;
 
+const navDrag = {
+  pointerId: null,
+  startX: 0,
+  startLeft: 0,
+  moved: false,
+  dragging: false,
+  suppressClick: false,
+};
+
+function navMetrics() {
+  const nav = els.categoryTabs;
+  const glider = nav?.querySelector(".category-glider");
+  const tabs = nav ? [...nav.querySelectorAll(".category-tab")] : [];
+  if (!nav || !glider || !tabs.length) return null;
+  const navRect = nav.getBoundingClientRect();
+  const border = parseFloat(getComputedStyle(nav).borderLeftWidth) || 0;
+  return { nav, glider, tabs, navRect, border };
+}
+
+function setSpecular(el, e) {
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  el.style.setProperty("--gx", `${((e.clientX - rect.left) / rect.width) * 100}%`);
+  el.style.setProperty("--gy", `${((e.clientY - rect.top) / rect.height) * 100}%`);
+}
+
+function attachSpecular(el) {
+  if (!el || el.dataset.specular) return;
+  el.dataset.specular = "1";
+  el.addEventListener("pointermove", (e) => setSpecular(el, e));
+  el.addEventListener("pointerdown", (e) => {
+    setSpecular(el, e);
+    el.classList.add("is-touching");
+  });
+  const clear = () => el.classList.remove("is-touching");
+  el.addEventListener("pointerup", clear);
+  el.addEventListener("pointercancel", clear);
+  el.addEventListener("pointerleave", clear);
+}
+
 function updateCategoryGlider() {
-  const tabs = els.categoryTabs;
-  const glider = tabs?.querySelector(".category-glider");
-  const active = tabs?.querySelector(".category-tab.active");
-  if (!glider || !active) return;
-  const navRect = tabs.getBoundingClientRect();
+  if (navDrag.pointerId !== null) return;
+  const m = navMetrics();
+  if (!m) return;
+  const active = m.nav.querySelector(".category-tab.active");
+  if (!active) return;
   const btnRect = active.getBoundingClientRect();
   if (!btnRect.width) return;
-  const border = parseFloat(getComputedStyle(tabs).borderLeftWidth) || 0;
-  glider.style.width = `${btnRect.width}px`;
-  glider.style.transform = `translateX(${btnRect.left - navRect.left - border}px)`;
+  m.glider.style.width = `${btnRect.width}px`;
+  m.glider.style.transform = `translateX(${btnRect.left - m.navRect.left - m.border}px)`;
+}
+
+function nearestTabAt(clientX) {
+  const m = navMetrics();
+  if (!m) return null;
+  let best = null;
+  let bestDist = Infinity;
+  for (const tab of m.tabs) {
+    const r = tab.getBoundingClientRect();
+    const dist = Math.abs(r.left + r.width / 2 - clientX);
+    if (dist < bestDist) { bestDist = dist; best = tab; }
+  }
+  return best;
+}
+
+function finishNavDrag(e, cancelled = false) {
+  if (navDrag.pointerId !== e.pointerId) return;
+  const m = navMetrics();
+  const wasDragging = navDrag.dragging;
+  const moved = navDrag.moved;
+  navDrag.pointerId = null;
+  navDrag.dragging = false;
+  navDrag.moved = false;
+  if (m) {
+    m.nav.classList.remove("is-dragging");
+    m.glider.style.transition = "";
+    m.glider.style.transformOrigin = "";
+    m.tabs.forEach((tab) => tab.classList.remove("is-near"));
+    try { m.nav.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+  }
+  if (wasDragging && moved && !cancelled) {
+    navDrag.suppressClick = true;
+    setTimeout(() => { navDrag.suppressClick = false; }, 80);
+    const target = nearestTabAt(e.clientX);
+    if (target && target.dataset.group !== state.activeGroup) {
+      switchGroupWithState(target.dataset.group);
+      return;
+    }
+  }
+  updateCategoryGlider();
+}
+
+function setupCategoryDrag() {
+  const nav = els.categoryTabs;
+  if (!nav || nav.dataset.dragReady) return;
+  nav.dataset.dragReady = "1";
+
+  nav.addEventListener("pointerdown", (e) => {
+    if (navDrag.pointerId !== null) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const m = navMetrics();
+    if (!m) return;
+    const active = m.nav.querySelector(".category-tab.active");
+    if (!active) return;
+    setSpecular(nav, e);
+    navDrag.pointerId = e.pointerId;
+    navDrag.startX = e.clientX;
+    navDrag.startLeft = active.getBoundingClientRect().left - m.navRect.left - m.border;
+    navDrag.moved = false;
+    navDrag.dragging = false;
+    nav.classList.add("is-touching");
+  });
+
+  nav.addEventListener("pointermove", (e) => {
+    setSpecular(nav, e);
+    if (navDrag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - navDrag.startX;
+    if (!navDrag.dragging && Math.abs(dx) > 4) {
+      navDrag.dragging = true;
+      navDrag.moved = true;
+      const m = navMetrics();
+      if (m) {
+        m.glider.style.transition = "none";
+        m.nav.classList.add("is-dragging");
+        try { m.nav.setPointerCapture(e.pointerId); } catch { /* capture unavailable */ }
+      }
+    }
+    if (!navDrag.dragging) return;
+
+    const m = navMetrics();
+    if (!m) return;
+    const first = m.tabs[0].getBoundingClientRect();
+    const last = m.tabs[m.tabs.length - 1].getBoundingClientRect();
+    const minX = first.left - m.navRect.left - m.border;
+    const maxX = last.right - m.navRect.left - m.border - m.glider.offsetWidth;
+    const x = Math.max(minX, Math.min(maxX, navDrag.startLeft + dx));
+    const stretch = Math.min(Math.abs(dx) / 600, 0.06);
+    m.glider.style.transformOrigin = dx >= 0 ? "left center" : "right center";
+    m.glider.style.transform = `translateX(${x}px) scaleX(${1 + stretch})`;
+
+    const target = nearestTabAt(e.clientX);
+    m.tabs.forEach((tab) => {
+      tab.classList.toggle("is-near", tab === target && !tab.classList.contains("active"));
+    });
+  });
+
+  nav.addEventListener("pointerup", (e) => finishNavDrag(e));
+  nav.addEventListener("pointercancel", (e) => finishNavDrag(e, true));
+  nav.addEventListener("pointerleave", () => nav.classList.remove("is-touching"));
+  nav.addEventListener("pointerup", () => nav.classList.remove("is-touching"));
+
+  // If the pointer is released outside the dock before a drag starts, the
+  // nav never sees pointerup; reset so the next drag isn't blocked.
+  const resetLoosePointer = (e) => {
+    if (navDrag.pointerId !== e.pointerId || navDrag.dragging) return;
+    navDrag.pointerId = null;
+    nav.classList.remove("is-touching");
+    updateCategoryGlider();
+  };
+  document.addEventListener("pointerup", resetLoosePointer, true);
+  document.addEventListener("pointercancel", resetLoosePointer, true);
+  nav.addEventListener("click", (e) => {
+    nav.classList.remove("is-touching");
+    if (!navDrag.suppressClick) return;
+    e.preventDefault();
+    e.stopPropagation();
+    navDrag.suppressClick = false;
+  }, true);
 }
 
 function observeCategoryLayout() {
@@ -154,18 +310,6 @@ function observeCategoryLayout() {
     categoryResizeObserver.observe(els.categoryTabs);
   }
   document.fonts?.ready.then(() => updateCategoryGlider());
-}
-
-const bottomNavQuery = window.matchMedia("(max-width: 600px)");
-
-/** Mobile uses a floating bottom tab bar. The nav must leave the frosted
- *  topbar (which clips fixed descendants) to become viewport-fixed. */
-function placeCategoryNav() {
-  const nav = els.categoryTabs;
-  if (!nav) return;
-  const target = bottomNavQuery.matches ? document.body : els.topbarBody;
-  if (target && nav.parentElement !== target) target.appendChild(nav);
-  requestAnimationFrame(updateCategoryGlider);
 }
 
 function buildCategoryIcon(key) {
@@ -198,6 +342,7 @@ function renderCategoryTabs() {
     glider.setAttribute("aria-hidden", "true");
     tabs.prepend(glider);
     observeCategoryLayout();
+    setupCategoryDrag();
   }
   for (const button of tabs.querySelectorAll(".category-tab")) {
     const active = button.dataset.group === state.activeGroup;
@@ -1423,6 +1568,7 @@ function buildSummaryModal() {
     if (e.target === modal) dismissSummaryModal();
   });
   document.body.appendChild(modal);
+  attachSpecular(modal.querySelector(".summary-card"));
   modal.querySelector(".summary-card")?.focus({ preventScroll: true });
   updateSummaryButton();
   refreshModalBody();
@@ -1829,7 +1975,6 @@ function bindEvents() {
 
   // Keyboard
   document.addEventListener("keydown", handleVimKey);
-  bottomNavQuery.addEventListener("change", placeCategoryNav);
 }
 
 // =========================================================================
@@ -1866,7 +2011,7 @@ function stopLastUpdatedTimer() {
 
 export function init() {
   cacheElements();
-  placeCategoryNav();
+  attachSpecular(els.summaryButton);
   setupApiBridge();
   bindEvents();
   setTheme(state.theme);
