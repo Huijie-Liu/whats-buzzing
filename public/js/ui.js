@@ -169,13 +169,44 @@ function swapText(element, apply) {
   }, 120);
 }
 
+// Play image entrances only when the card is actually visible. Feed images
+// in off-screen columns often finish downloading early; without this the
+// animation would silently run before the user swipes to that column.
+let cardRevealObserver = null;
+
+function whenCardVisible(node, callback) {
+  const rect = node.getBoundingClientRect();
+  const visible = rect.bottom > 0 && rect.top < window.innerHeight
+    && rect.right > 0 && rect.left < window.innerWidth;
+  if (visible) {
+    requestAnimationFrame(callback);
+    return;
+  }
+  if (!cardRevealObserver) {
+    cardRevealObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        const node = entry.target;
+        if (!node.isConnected) {
+          cardRevealObserver.unobserve(node);
+          return;
+        }
+        if (!entry.isIntersecting) return;
+        cardRevealObserver.unobserve(node);
+        node.dispatchEvent(new Event("card-visible"));
+      });
+    }, { rootMargin: "0px" });
+  }
+  node.addEventListener("card-visible", callback, { once: true });
+  cardRevealObserver.observe(node);
+}
+
 /** Give images a shimmer placeholder + blur-up reveal instead of a hard pop. */
 function setupImageReveal(node, media, img, onReveal) {
   media.classList.add("is-loading");
   img.classList.remove("is-loaded");
 
   const reveal = () => {
-    requestAnimationFrame(() => {
+    whenCardVisible(node, () => {
       img.classList.add("is-loaded");
       media.classList.remove("is-loading");
       node.classList.add("image-ready");
@@ -198,21 +229,38 @@ function setupImageReveal(node, media, img, onReveal) {
 
 /** Expand a lazily-added image from zero height with a springy jelly motion,
  *  so the card copy glides down instead of being shoved by a popping box. */
-function expandMedia(media) {
-  if (!media.isConnected) return;
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduced) {
-    media.classList.remove("is-entering");
-    media.style.height = "";
-    media.style.opacity = "";
-    return;
-  }
 
-  const width = media.getBoundingClientRect().width;
+// Expanding height reflows the whole column, so cap how many images animate
+// at once. A short cascade stays smooth even when a whole column resolves.
+const expandQueue = [];
+let expansionsActive = 0;
+const MAX_CONCURRENT_EXPANSIONS = 2;
+
+function expandMedia(media) {
+  expandQueue.push(media);
+  pumpMediaExpansions();
+}
+
+function pumpMediaExpansions() {
+  while (expansionsActive < MAX_CONCURRENT_EXPANSIONS && expandQueue.length) {
+    const media = expandQueue.shift();
+    if (!media.isConnected) continue;
+    expansionsActive += 1;
+    expandMediaNow(media, () => {
+      expansionsActive -= 1;
+      pumpMediaExpansions();
+    });
+  }
+}
+
+function expandMediaNow(media, onDone) {
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const width = reduced ? 0 : media.getBoundingClientRect().width;
   if (!width) {
     media.classList.remove("is-entering");
     media.style.height = "";
     media.style.opacity = "";
+    onDone();
     return;
   }
   const target = Math.round(width * 9 / 16);
@@ -226,21 +274,22 @@ function expandMedia(media) {
 
   requestAnimationFrame(() => {
     media.style.transition =
-      "height 600ms cubic-bezier(0.16, 1, 0.3, 1), opacity 160ms ease";
+      "height 480ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease";
     media.style.height = `${target}px`;
     media.style.opacity = "1";
   });
 
-  let done = false;
+  let finished = false;
   const cleanup = () => {
-    if (done) return;
-    done = true;
+    if (finished) return;
+    finished = true;
     media.removeEventListener("transitionend", onEnd);
     media.classList.remove("is-expanding");
     media.style.height = "";
     media.style.opacity = "";
     media.style.transition = "";
     media.style.willChange = "";
+    onDone();
   };
   const onEnd = (e) => {
     if (e.propertyName === "height") cleanup();
@@ -587,7 +636,7 @@ function ensureLazyImageObserver() {
       if (!url) return;
       loadLazyImage(node, url);
     });
-  }, { rootMargin: "1200px" });
+  }, { rootMargin: "240px 0px" });
 }
 
 function scheduleLazyImage(node, articleUrl) {
