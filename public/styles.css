@@ -2229,6 +2229,21 @@ button, .category-tab, .icon-button, .title, .media {
   transform: scale(1);
 }
 
+/* Lazily-added og:images unfold with a soft jelly spring while the card
+   grows to their height, so the copy glides down instead of jumping. */
+.media.is-expanding {
+  transform-origin: center top;
+  animation: media-jelly 620ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes media-jelly {
+  0%   { transform: scale(1.03, 0.86); }
+  40%  { transform: scale(0.985, 1.04); }
+  68%  { transform: scale(1.006, 0.988); }
+  85%  { transform: scale(0.999, 1.006); }
+  100% { transform: scale(1); }
+}
+
 /* Read cards keep their dim/grayscale treatment, but only after loading. */
 .story.read .media img { opacity: 0; }
 .story.read .media img.is-loaded { opacity: 0.52; filter: grayscale(1); }

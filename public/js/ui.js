@@ -170,7 +170,7 @@ function swapText(element, apply) {
 }
 
 /** Give images a shimmer placeholder + blur-up reveal instead of a hard pop. */
-function setupImageReveal(node, media, img) {
+function setupImageReveal(node, media, img, onReveal) {
   media.classList.add("is-loading");
   img.classList.remove("is-loaded");
 
@@ -179,6 +179,7 @@ function setupImageReveal(node, media, img) {
       img.classList.add("is-loaded");
       media.classList.remove("is-loading");
       node.classList.add("image-ready");
+      onReveal?.();
     });
   };
 
@@ -197,6 +198,57 @@ function setupImageReveal(node, media, img) {
   img.addEventListener("error", () => {
     media.classList.remove("is-loading");
   }, { once: true });
+}
+
+/** Expand a lazily-added image from zero height with a springy jelly motion,
+ *  so the card copy glides down instead of being shoved by a popping box. */
+function expandMedia(media) {
+  if (!media.isConnected) return;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduced) {
+    media.classList.remove("is-entering");
+    media.style.height = "";
+    media.style.opacity = "";
+    return;
+  }
+
+  const width = media.getBoundingClientRect().width;
+  if (!width) {
+    media.classList.remove("is-entering");
+    media.style.height = "";
+    media.style.opacity = "";
+    return;
+  }
+  const target = Math.round(width * 9 / 16);
+
+  media.classList.remove("is-entering");
+  media.classList.add("is-expanding");
+  media.style.height = "0px";
+  media.style.opacity = "0";
+  void media.offsetHeight;
+
+  requestAnimationFrame(() => {
+    media.style.transition =
+      "height 560ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease";
+    media.style.height = `${target}px`;
+    media.style.opacity = "1";
+  });
+
+  let done = false;
+  const cleanup = () => {
+    if (done) return;
+    done = true;
+    media.removeEventListener("transitionend", onEnd);
+    media.classList.remove("is-expanding");
+    media.style.height = "";
+    media.style.opacity = "";
+    media.style.transition = "";
+  };
+  const onEnd = (e) => {
+    if (e.propertyName === "height") cleanup();
+  };
+  media.addEventListener("transitionend", onEnd);
+  setTimeout(cleanup, 800);
 }
 
 function renderArticle(item) {
@@ -501,6 +553,9 @@ function buildSourceFeatures(node, item, sourceKey, links) {
 // sessions don't let the Map grow without bound; evict oldest entries.
 const LAZY_IMAGE_CACHE_MAX = 200;
 const lazyImageCache = new Map();
+// Article URLs whose image has already played its entrance this session, so
+// re-rendering a card (group switch, reflow) doesn't replay the grow animation.
+const revealedLazyImages = new Set();
 
 function lazyImageCacheGet(key) {
   if (!lazyImageCache.has(key)) return undefined;
@@ -541,6 +596,7 @@ function scheduleLazyImage(node, articleUrl) {
   if (!articleUrl) return;
   const cached = lazyImageCacheGet(articleUrl);
   if (cached !== undefined) {
+    node.dataset.lazyImageUrl = articleUrl;
     if (cached) applyLazyImage(node, cached);
     return;
   }
@@ -568,7 +624,9 @@ async function loadLazyImage(node, articleUrl) {
 }
 
 function applyLazyImage(node, imageUrl) {
+  const revealKey = node.dataset.lazyImageUrl || imageUrl;
   let media = node.querySelector(".media");
+  const entering = !media && !revealedLazyImages.has(revealKey);
   if (!media) {
     media = document.createElement("a");
     media.className = "media";
@@ -595,16 +653,26 @@ function applyLazyImage(node, imageUrl) {
   }
   const item = findItemById(node.dataset.itemId);
   img.alt = item ? toText(item.title || "") : "";
+  node.classList.add("has-image");
+  node.classList.add("lazy-image-loaded");
+
+  if (entering) {
+    // Collapse until the bitmap is ready; the card copy keeps its place.
+    media.classList.add("is-entering");
+    media.style.height = "0px";
+    media.style.opacity = "0";
+  }
+
   img.src = imageUrl;
-  setupImageReveal(node, media, img);
+  setupImageReveal(node, media, img, () => {
+    revealedLazyImages.add(revealKey);
+    if (entering) expandMedia(media);
+  });
   img.onerror = () => {
     media.remove();
     node.classList.remove("has-image");
     node.classList.remove("lazy-image-loaded");
   };
-
-  node.classList.add("has-image");
-  node.classList.add("lazy-image-loaded");
 }
 
 // =========================================================================
