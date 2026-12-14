@@ -27,7 +27,7 @@ export async function loadFeed() {
   const received = new Map();
   let finished;
   try {
-    const response = await fetch("/api/feed?source=all", {
+    const response = await fetch(`/api/feed?source=all&group=${encodeURIComponent(state.activeGroup)}`, {
       cache: "no-store",
       signal: request.signal,
     });

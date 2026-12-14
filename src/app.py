@@ -94,10 +94,19 @@ def ai_limit_response(endpoint):
 
 # ── Feed streaming ─────────────────────────────────────────────────────
 
+FEED_WORKERS = 10
+
+
 def stream_feed(query):
     requested = query.get("source", ["all"])[0]
     keys = list(SOURCES.keys()) if requested == "all" else [requested]
     keys = [key for key in keys if key in SOURCES]
+
+    # Fetch the active category first so its columns paint before the rest of
+    # the stream finishes.  (The full list still streams for the AI brief.)
+    group = query.get("group", [""])[0]
+    if group:
+        keys.sort(key=lambda key: 0 if SOURCES[key].get("category") == group else 1)
 
     if not keys:
         yield json.dumps({"type": "done", "updatedAt": iso_now(), "errors": []}, ensure_ascii=False)
@@ -105,7 +114,7 @@ def stream_feed(query):
 
     errors = []
     pending = set(keys)
-    pool = ThreadPoolExecutor(max_workers=min(5, len(keys)))
+    pool = ThreadPoolExecutor(max_workers=min(FEED_WORKERS, len(keys)))
     try:
         jobs = {pool.submit(fetch_source, key): key for key in keys}
         for job in as_completed(jobs, timeout=FEED_TIMEOUT_SECONDS):

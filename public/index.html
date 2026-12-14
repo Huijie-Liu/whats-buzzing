@@ -16,6 +16,12 @@
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="manifest" href="/manifest.json" />
 
+    <!-- Preload the ES-module graph in parallel instead of app.js → ui.js → deps waterfall -->
+    <link rel="modulepreload" href="./js/ui.js" />
+    <link rel="modulepreload" href="./js/api.js" />
+    <link rel="modulepreload" href="./js/core.js" />
+    <link rel="modulepreload" href="./js/utils.js" />
+
     <link rel="stylesheet" href="./styles.css" />
 
     <!-- Runtime config injected for the frontend.  Keep in sync with
