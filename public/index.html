@@ -35,6 +35,16 @@
   <body>
     <a class="skip-link" href="#feed">跳到新闻流</a>
 
+    <!-- Shared SVG filter: beveled lens refraction for the liquid-glass dock -->
+    <svg class="glass-defs" width="0" height="0" aria-hidden="true" focusable="false">
+      <defs>
+        <filter id="glass-refract" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+          <feImage href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMgAAAAoCAIAAAA0fiJLAAAEM0lEQVR42u3c4UuTexjGccHemAkWlBRqlCCxSDQrUkJMMRwTJikmNbQUmyKzqWPTtc3vn36+Hj0eOud4tnm2Nzv3xf1SELw+7JnP8/zuLprM3i3y3RS7qXRDTEdP5feirdvSm01XIz+03MtaD5ketm+z10v+DsU+Kn0Q09FjxRZt3ZZu9QKQgRhaAGv+Lsl+lvv5dI+N++wMsP+Iw0FKw1QfQ0xHjxVbtHVbutULQAZikIQwbg7r3QPmB0g9ZGWIz0/YGmU3wcEYhQlOJ6m+hpiOHiu2aOu2dKsXgAzEIAlhyKNpWONDvBlkZpgPT0k/Y32Mr6/ITpOb5WiB0iLlFLUliOnosWKLtm5Lt3oByEAMkhCGPEQilUZhJUYYH+HtKHPPWZpgbYrN92QXyaU5WqP0hfIGlW/UtiCmo8eKLdq6Ld3qBSADMUhCGPIQiVQEUx/WSIJEgskXzLwkOc3qHJspsqscZChsc7LHzxzVQ2rHnBUgpqPHii3aui3d6gUgAzFIQhjyEIlUBCObf4M1NM7IOC8mmZpiYZaPSTZW2M2Q36GYo+zvKFErc1bhrHY+xHT0XLRs3ZZu9QKQgRgkIQx5iEQqgpGNeK6FNfiG0be8nGF2gXSazDrZLfL7lI6pnFKrcnZ2PpH/Wy56F4AMxCAJYchDJFIRjGzE88+wHrxjeIbnc0wnSX5kPcP37+R/cFKkWglPkUthYpCEMOQhEqkIRjbikdBfYd2dZ2Cepx+YWGJulZUNtrL8yHNyQrUaqiK/2qqew5CHSKQiGNmIR0JC+gVWf5KHKZ6lmVojtUlml/08xVAVud6WPEQiFcHIRjwSEtKfsHqX6V9maIWxdd5vspplJ89xiUqoilxvSx4ikYpgZCMeCQlJTpeweta494knn3n1lcUsmQNyRU7je1Wkni2RSEUwshGPhIQkpz9gZbi/wegW01nSObYLHPvvZS3+dJE6EYlUBCMb8UhISHK6hHV7m4EdErvM5lg7Yu+EUlwEI419aElFMLIRj4SEJKdzWLf26N3j0T5jBywc8aVE7iflWsCKNARLKoKRjXgkJCQ5iaqrO8+dPIOHTBRYLLFR5rBKJVRFGotUBCMb8UhISHISVVd3kb4iwyUmT0mV+VbhuEYtYEUai1QEIxvxSEhIchJVV3eFvgqPq7yuslRjq0bhLGBFmoAlGNmIR0JCkpOoAlakTbDiUhhpy6UwvrxH2vHlPW43RNpyu4G4QRr5D7CuvUFKPNKJ3DR1HunEQ+jIzT6u6jyEjtdmIjdQVf+1GeJFv0iTqhp60Y94NTnSpKpGX00mDlNEGlTV1GGKi8Txr8h1nm5+/Is4sBrTpgOrxBH7mHYcsb9ILAWJaf1SkIvEGqOY1q8xukosXovFay1evHaVWBUZqyJbvyryKrHcNpbbtni57d8T67hjHXcj+Q38/koWLSgIPwAAAABJRU5ErkJggg==" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="map"/>
+          <feDisplacementMap in="SourceGraphic" in2="map" scale="40" xChannelSelector="R" yChannelSelector="G"/>
+        </filter>
+      </defs>
+    </svg>
+
     <div id="loadBar" class="load-bar" hidden aria-hidden="true"><span></span></div>
 
     <div class="sr-status" aria-live="polite">

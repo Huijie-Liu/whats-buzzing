@@ -212,6 +212,24 @@ function finishNavDrag(e, cancelled = false) {
   updateCategoryGlider();
 }
 
+/** Track the pointer over a glass element via --gx/--gy for its specular
+ *  sheen.  Mouse-only (hover + fine pointer); one rAF-throttled listener. */
+function setupGlassSheen(el) {
+  if (!el || !window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) return;
+  let raf = 0;
+  el.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse" || raf) return;
+    const x = e.clientX;
+    const y = e.clientY;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      const rect = el.getBoundingClientRect();
+      el.style.setProperty("--gx", `${x - rect.left}px`);
+      el.style.setProperty("--gy", `${y - rect.top}px`);
+    });
+  }, { passive: true });
+}
+
 function setupCategoryDrag() {
   const nav = els.categoryTabs;
   if (!nav || nav.dataset.dragReady) return;
@@ -2081,6 +2099,7 @@ export function init() {
   cacheElements();
   setupApiBridge();
   bindEvents();
+  setupGlassSheen(els.categoryTabs);
   setTheme(state.theme);
   applyReadingSize();
   startLastUpdatedTimer();
