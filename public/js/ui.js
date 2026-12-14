@@ -974,12 +974,6 @@ function observeCardsForTranslation() {
 // Rendering: Columns & skeletons
 // =========================================================================
 
-// Sources whose cards are normally text-only, so their skeleton shouldn't
-// reserve a 16:9 media block (avoids a big layout shift when cards arrive).
-const TEXT_ONLY_SOURCES = new Set([
-  "zhihu", "linux_do", "linux_do_top", "hupu_nba", "hupu_soccer", "hupu_lol",
-]);
-
 function renderColumnBody(column, animate = false) {
   const frag = document.createDocumentFragment();
   column.items.forEach((item, index) => {
@@ -999,9 +993,9 @@ function renderColumnBody(column, animate = false) {
       const skeleton = document.createElement("div");
       skeleton.className = "story-skeleton";
       skeleton.setAttribute("aria-hidden", "true");
-      const mediaBlock = TEXT_ONLY_SOURCES.has(column.source) ? "" : '<div class="skeleton-media"></div>';
+      // Text-only skeleton for every source — no 16:9 image placeholder, so
+      // all columns share one loading style.
       skeleton.innerHTML =
-        mediaBlock +
         '<div class="skeleton-body">' +
           '<div class="skeleton-line"></div>' +
           '<div class="skeleton-line h18"></div>' +
@@ -1858,7 +1852,8 @@ function toggleHelp() {
   if (existing) { unmountOverlay(existing); existing.remove(); return; }
   const rows = [
     ["j / k", "本列下一篇 / 上一篇"], ["h / l", "上一列 / 下一列"],
-    ["Enter", "打开选中文章"], ["1 - 5", "热点 / 综合 / 财经 / 科技 / 体育"],
+    ["Enter", "打开选中文章"], ["空格", "展开 / 收起选中摘要"],
+    ["1 - 5", "热点 / 综合 / 财经 / 科技 / 体育"],
     ["[ / ]", "上一组 / 下一组"], ["d / u", "本列向下 / 向上半页"],
     ["g g / G", "本列顶部 / 底部"], ["/", "搜索文章"],
     ["t", "明暗主题"], ["a", "调整正文字号"], ["r", "刷新"], ["s", "AI 总结"],
@@ -1902,7 +1897,11 @@ function handleVimKey(e) {
     if (k === "?") toggleHelp();
     return;
   }
-  if (isTypingTarget(e.target) || (k === "Enter" && e.target.closest("button, a[href]"))) return;
+  if (isTypingTarget(e.target)) return;
+  const selectedCard = $(".story.selected:not(.hidden-by-search)");
+  // Keep Enter's native behaviour on focused controls only when no card is
+  // selected; otherwise Enter always opens the selected article.
+  if (k === "Enter" && e.target.closest("button, a[href]") && !selectedCard) return;
 
   // "/" focuses search (unless already typing in search)
   if (k === "/" && e.target !== els.searchInput) {
@@ -1920,6 +1919,12 @@ function handleVimKey(e) {
   switch (k) {
     case "?":  e.preventDefault(); toggleHelp(); break;
     case "Enter": e.preventDefault(); openSelected(); break;
+    case " ": {
+      if (!selectedCard) break;
+      e.preventDefault();
+      selectedCard.querySelector(".expand-toggle")?.click();
+      break;
+    }
     case "j": case "J": e.preventDefault(); moveSelection(1); break;
     case "k": case "K": e.preventDefault(); moveSelection(-1); break;
     case "h": case "H": case "p": case "P": e.preventDefault(); switchColumn(-1); break;
