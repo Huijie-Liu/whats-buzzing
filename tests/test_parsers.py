@@ -463,16 +463,8 @@ class DebugEnabledTests(unittest.TestCase):
 
 
 class StreamFeedTests(unittest.TestCase):
-    def setUp(self):
-        import src.parsers
-        self._old_fetch_source = src.parsers.fetch_source
-
-    def tearDown(self):
-        import src.parsers
-        src.parsers.fetch_source = self._old_fetch_source
-
     def test_stream_feed_emits_done_after_all_sources_complete(self):
-        import src.parsers
+        from unittest.mock import patch
 
         def fake_fetch_source(key):
             meta = SOURCES[key]
@@ -486,9 +478,12 @@ class StreamFeedTests(unittest.TestCase):
                 "items": [],
             }
 
-        src.parsers.fetch_source = fake_fetch_source
-        lines = list(stream_feed({"source": ["hn"]}))
+        with patch("src.app.fetch_source", side_effect=fake_fetch_source) as fetch_source:
+            lines = list(stream_feed({"source": ["hn"]}))
+        fetch_source.assert_called_once_with("hn")
         events = [json.loads(line) for line in lines]
+        self.assertEqual([event["type"] for event in events], ["source", "done"])
+        self.assertEqual(events[0]["key"], "hn")
         self.assertEqual(events[-1]["type"], "done")
         self.assertEqual(events[-1]["errors"], [])
 

@@ -36,6 +36,8 @@ export function isLiveTitle(title) {
   return /^Live\b|^LIVE\b|^\[Live\]|^【直播】|直播\|/.test(title || "");
 }
 
+let dateFormatter;
+
 export function formatRelativeTime(value) {
   if (!value) return "";
   const date = new Date(value);
@@ -48,9 +50,10 @@ export function formatRelativeTime(value) {
   if (hours < 24)   return `${hours} 小时前`;
   const days = Math.floor(hours / 24);
   if (days < 7)     return `${days} 天前`;
-  return new Intl.DateTimeFormat("zh-CN", {
+  dateFormatter ??= new Intl.DateTimeFormat("zh-CN", {
     month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
-  }).format(date);
+  });
+  return dateFormatter.format(date);
 }
 
 

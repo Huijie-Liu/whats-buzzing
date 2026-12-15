@@ -7,7 +7,7 @@ import {
   state, SOURCES, SOURCE_GROUPS,
   activeGroupSources, setActiveGroup,
   findItemById, markRead, sourceMeta,
-  groupColumns,
+  groupColumns, sourceColumn,
   shouldTranslateSource,
   groupScrollState, READING_SIZE_KEY,
 } from './core.js';
@@ -78,16 +78,11 @@ function closeIcon(size = 18) {
 
 export function setTheme(theme) {
   const next = theme === "dark" ? "dark" : "light";
-  const changed = state.theme !== next;
   state.theme = next;
   localStorage.setItem("themeMode", state.theme);
   document.body.classList.toggle("theme-dark", state.theme === "dark");
-  $('meta[name="theme-color"]').content = state.theme === "dark" ? "#05070d" : "#eef2ff";
+  $('meta[name="theme-color"]').content = state.theme === "dark" ? "#080e1b" : "#eef2ff";
   syncThemeButton(els.theme);
-  if (changed && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    document.body.classList.add("theme-transition");
-    setTimeout(() => document.body.classList.remove("theme-transition"), 260);
-  }
 }
 
 /** Update a theme toggle button's icon/label to reflect the current theme. */
@@ -125,6 +120,7 @@ function cycleReadingSize() {
   state.readingSize = READING_SIZES[(idx + 1) % READING_SIZES.length];
   localStorage.setItem(READING_SIZE_KEY, state.readingSize);
   applyReadingSize();
+  for (const story of cardNodes.values()) recheckExpandToggle(story);
 }
 
 // =========================================================================
@@ -139,174 +135,115 @@ const CATEGORY_ICONS = {
   sports: '<path d="M8 4h8v4a4 4 0 0 1-8 0V4z"/><path d="M8 6H5v2a3 3 0 0 0 3 3M16 6h3v2a3 3 0 0 1-3 3M12 12v5M9 21h6"/>',
 };
 
-let categoryResizeObserver = null;
-
-const navDrag = {
-  pointerId: null,
-  startX: 0,
-  startLeft: 0,
-  moved: false,
-  dragging: false,
-  suppressClick: false,
-};
-
-function navMetrics() {
-  const nav = els.categoryTabs;
-  const glider = nav?.querySelector(".category-glider");
-  const tabs = nav ? [...nav.querySelectorAll(".category-tab")] : [];
-  if (!nav || !glider || !tabs.length) return null;
-  const navRect = nav.getBoundingClientRect();
-  const border = parseFloat(getComputedStyle(nav).borderLeftWidth) || 0;
-  return { nav, glider, tabs, navRect, border };
-}
-
-function updateCategoryGlider() {
-  if (navDrag.pointerId !== null) return;
-  const m = navMetrics();
-  if (!m) return;
-  const active = m.nav.querySelector(".category-tab.active");
-  if (!active) return;
-  const btnRect = active.getBoundingClientRect();
-  if (!btnRect.width) return;
-  m.glider.style.width = `${btnRect.width}px`;
-  m.glider.style.transform = `translateX(${btnRect.left - m.navRect.left - m.border}px)`;
-}
-
-function nearestTabAt(clientX) {
-  const m = navMetrics();
-  if (!m) return null;
-  let best = null;
-  let bestDist = Infinity;
-  for (const tab of m.tabs) {
-    const r = tab.getBoundingClientRect();
-    const dist = Math.abs(r.left + r.width / 2 - clientX);
-    if (dist < bestDist) { bestDist = dist; best = tab; }
-  }
-  return best;
-}
-
-function finishNavDrag(e, cancelled = false) {
-  if (navDrag.pointerId !== e.pointerId) return;
-  const m = navMetrics();
-  const wasDragging = navDrag.dragging;
-  const moved = navDrag.moved;
-  navDrag.pointerId = null;
-  navDrag.dragging = false;
-  navDrag.moved = false;
-  if (m) {
-    m.nav.classList.remove("is-dragging");
-    m.glider.style.transition = "";
-    m.glider.style.transformOrigin = "";
-    m.tabs.forEach((tab) => tab.classList.remove("is-near"));
-    try { m.nav.releasePointerCapture(e.pointerId); } catch { /* already released */ }
-  }
-  if (wasDragging && moved && !cancelled) {
-    navDrag.suppressClick = true;
-    setTimeout(() => { navDrag.suppressClick = false; }, 80);
-    const target = nearestTabAt(e.clientX);
-    if (target && target.dataset.group !== state.activeGroup) {
-      switchGroupWithState(target.dataset.group);
-      return;
-    }
-  }
-  updateCategoryGlider();
-}
-
-/** Track the pointer over a glass element via --gx/--gy for its specular
- *  sheen.  Mouse-only (hover + fine pointer); one rAF-throttled listener. */
-function setupGlassSheen(el) {
-  if (!el || !window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) return;
-  let raf = 0;
-  el.addEventListener("pointermove", (e) => {
-    if (e.pointerType !== "mouse" || raf) return;
-    const x = e.clientX;
-    const y = e.clientY;
-    raf = requestAnimationFrame(() => {
-      raf = 0;
-      const rect = el.getBoundingClientRect();
-      el.style.setProperty("--gx", `${x - rect.left}px`);
-      el.style.setProperty("--gy", `${y - rect.top}px`);
-    });
-  }, { passive: true });
+function positionGlider(index, stretch = 0) {
+  // The glider occupies the first grid cell. Percentages track tab width
+  // through rotation, zoom and resizing without measuring the resting dock.
+  els.glider.style.transform =
+    `translateX(${index * 100}%) scale(${1 + stretch}, ${1 - stretch * 0.38})`;
 }
 
 function setupCategoryDrag() {
   const nav = els.categoryTabs;
-  if (!nav || nav.dataset.dragReady) return;
-  nav.dataset.dragReady = "1";
+  const tabs = [...nav.querySelectorAll(".category-tab")];
+  const sheen = document.createElement("span");
+  sheen.className = "dock-sheen";
+  sheen.setAttribute("aria-hidden", "true");
+  nav.prepend(sheen);
+
+  const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
+  let bounds;
+  let drag = null;
+  let frame = 0;
+  let pointerX, pointerY;
+  let nearest = null;
+  let suppressClick = false;
+
+  function measure() {
+    const dock = nav.getBoundingClientRect();
+    const first = tabs[0].getBoundingClientRect();
+    bounds = { dock, start: first.left + first.width / 2, step: first.width };
+  }
+
+  function tabPosition(x) {
+    const position = (x - bounds.start) / bounds.step;
+    return Math.max(0, Math.min(tabs.length - 1, position));
+  }
+
+  // Share one frame between the specular reflection and the sliding lens.
+  // Pointer samples only update coordinates, including on high-rate mice.
+  function paint() {
+    frame = 0;
+    if (!bounds) measure();
+    const reduced = prefersReducedMotion();
+    if (!reduced && finePointer.matches) {
+      const x = pointerX - bounds.dock.left;
+      const y = pointerY - bounds.dock.top;
+      sheen.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+    }
+    if (!drag?.moving) return;
+    const position = tabPosition(pointerX);
+    const target = tabs[Math.round(position)];
+    if (target !== nearest) {
+      nearest?.classList.remove("is-near");
+      nearest = target;
+      nearest.classList.add("is-near");
+    }
+    // Widen while spanning two tabs and contract as the lens settles.
+    const stretch = reduced ? 0 : 0.035 + 0.13 * Math.abs(Math.sin(Math.PI * position));
+    positionGlider(position, stretch);
+  }
+
+  function finish(e) {
+    if (!drag || drag.id !== e.pointerId) return;
+    const moving = drag.moving;
+    drag = null;
+    if (!moving) return;
+    nav.classList.remove("is-dragging");
+    nearest?.classList.remove("is-near");
+    nearest = null;
+    if (e.type === "pointerup") {
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 80);
+      if (!bounds) measure();
+      const target = tabs[Math.round(tabPosition(e.clientX))].dataset.group;
+      if (target !== state.activeGroup) {
+        switchGroupWithState(target);
+        return;
+      }
+    }
+    positionGlider(tabs.findIndex((tab) => tab.classList.contains("active")));
+  }
 
   nav.addEventListener("pointerdown", (e) => {
-    if (navDrag.pointerId !== null) return;
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    const m = navMetrics();
-    if (!m) return;
-    const active = m.nav.querySelector(".category-tab.active");
-    if (!active) return;
-    navDrag.pointerId = e.pointerId;
-    navDrag.startX = e.clientX;
-    navDrag.startLeft = active.getBoundingClientRect().left - m.navRect.left - m.border;
-    navDrag.moved = false;
-    navDrag.dragging = false;
+    if (drag || e.button !== 0 || !e.isPrimary) return;
+    measure();
+    drag = { id: e.pointerId, startX: e.clientX, moving: false };
   });
 
   nav.addEventListener("pointermove", (e) => {
-    if (navDrag.pointerId !== e.pointerId) return;
-    const dx = e.clientX - navDrag.startX;
-    if (!navDrag.dragging && Math.abs(dx) > 4) {
-      navDrag.dragging = true;
-      navDrag.moved = true;
-      const m = navMetrics();
-      if (m) {
-        m.glider.style.transition = "none";
-        m.nav.classList.add("is-dragging");
-        try { m.nav.setPointerCapture(e.pointerId); } catch { /* capture unavailable */ }
-      }
+    if (drag && drag.id !== e.pointerId) return;
+    if (drag && !drag.moving && Math.abs(e.clientX - drag.startX) > 4) {
+      drag.moving = true;
+      nav.classList.add("is-dragging");
+      try { nav.setPointerCapture(e.pointerId); } catch { /* pointer already released */ }
     }
-    if (!navDrag.dragging) return;
+    if (!drag?.moving && (e.pointerType !== "mouse" || !finePointer.matches || prefersReducedMotion())) return;
+    pointerX = e.clientX;
+    pointerY = e.clientY;
+    if (!frame) frame = requestAnimationFrame(paint);
+  }, { passive: true });
 
-    const m = navMetrics();
-    if (!m) return;
-    const first = m.tabs[0].getBoundingClientRect();
-    const last = m.tabs[m.tabs.length - 1].getBoundingClientRect();
-    const minX = first.left - m.navRect.left - m.border;
-    const maxX = last.right - m.navRect.left - m.border - m.glider.offsetWidth;
-    const x = Math.max(minX, Math.min(maxX, navDrag.startLeft + dx));
-    const stretch = Math.min(Math.abs(dx) / 600, 0.06);
-    m.glider.style.transformOrigin = dx >= 0 ? "left center" : "right center";
-    m.glider.style.transform = `translateX(${x}px) scaleX(${1 + stretch})`;
-
-    const target = nearestTabAt(e.clientX);
-    m.tabs.forEach((tab) => {
-      tab.classList.toggle("is-near", tab === target && !tab.classList.contains("active"));
-    });
-  });
-
-  nav.addEventListener("pointerup", (e) => finishNavDrag(e));
-  nav.addEventListener("pointercancel", (e) => finishNavDrag(e, true));
-
-  // If the pointer is released outside the dock before a drag starts, the
-  // nav never sees pointerup; reset so the next drag isn't blocked.
-  const resetLoosePointer = (e) => {
-    if (navDrag.pointerId !== e.pointerId || navDrag.dragging) return;
-    navDrag.pointerId = null;
-    updateCategoryGlider();
-  };
-  document.addEventListener("pointerup", resetLoosePointer, true);
-  document.addEventListener("pointercancel", resetLoosePointer, true);
+  // A press can end off the dock before the pointer is captured.
+  document.addEventListener("pointerup", finish, true);
+  document.addEventListener("pointercancel", finish, true);
+  nav.addEventListener("lostpointercapture", (e) => { if (e.target === nav) finish(e); });
+  window.addEventListener("resize", () => { bounds = null; });
   nav.addEventListener("click", (e) => {
-    if (!navDrag.suppressClick) return;
+    if (!suppressClick || e.detail === 0) return;
     e.preventDefault();
     e.stopPropagation();
-    navDrag.suppressClick = false;
+    suppressClick = false;
   }, true);
-}
-
-function observeCategoryLayout() {
-  if (!categoryResizeObserver && typeof ResizeObserver !== "undefined") {
-    categoryResizeObserver = new ResizeObserver(() => updateCategoryGlider());
-    categoryResizeObserver.observe(els.categoryTabs);
-  }
-  document.fonts?.ready.then(() => updateCategoryGlider());
 }
 
 function buildCategoryIcon(key) {
@@ -337,8 +274,9 @@ function renderCategoryTabs() {
     const glider = document.createElement("span");
     glider.className = "category-glider";
     glider.setAttribute("aria-hidden", "true");
+    els.glider = glider;
+    tabs.style.setProperty("--tab-count", SOURCE_GROUPS.length);
     tabs.prepend(glider);
-    observeCategoryLayout();
     setupCategoryDrag();
   }
   for (const button of tabs.querySelectorAll(".category-tab")) {
@@ -346,16 +284,15 @@ function renderCategoryTabs() {
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", active);
   }
-  requestAnimationFrame(updateCategoryGlider);
+  positionGlider(SOURCE_GROUPS.findIndex((group) => group.key === state.activeGroup));
 }
 
 // =========================================================================
 // Rendering: Article cards
 // =========================================================================
 
-function prefersReducedMotion() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
+const motionPreference = matchMedia("(prefers-reduced-motion: reduce)");
+function prefersReducedMotion() { return motionPreference.matches; }
 
 /** Fade a text node out, swap its content, then fade it back in. */
 function swapText(element, apply) {
@@ -379,13 +316,6 @@ function swapText(element, apply) {
 let cardRevealObserver = null;
 
 function whenCardVisible(node, callback) {
-  const rect = node.getBoundingClientRect();
-  const visible = rect.bottom > 0 && rect.top < window.innerHeight
-    && rect.right > 0 && rect.left < window.innerWidth;
-  if (visible) {
-    requestAnimationFrame(callback);
-    return;
-  }
   if (!cardRevealObserver) {
     cardRevealObserver = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
@@ -404,12 +334,13 @@ function whenCardVisible(node, callback) {
   cardRevealObserver.observe(node);
 }
 
-/** Give images a shimmer placeholder + blur-up reveal instead of a hard pop. */
+/** Show the bitmap once its card enters the viewport. */
 function setupImageReveal(node, media, img, onReveal) {
   media.classList.add("is-loading");
   img.classList.remove("is-loaded");
 
   const reveal = () => {
+    if (!node.isConnected) return;
     whenCardVisible(node, () => {
       img.classList.add("is-loaded");
       media.classList.remove("is-loading");
@@ -419,7 +350,7 @@ function setupImageReveal(node, media, img, onReveal) {
   };
 
   if (img.complete && img.naturalWidth > 0) {
-    reveal();
+    queueMicrotask(reveal);
     return;
   }
 
@@ -431,76 +362,9 @@ function setupImageReveal(node, media, img, onReveal) {
   }, { once: true });
 }
 
-/** Expand a lazily-added image from zero height with a springy jelly motion,
- *  so the card copy glides down instead of being shoved by a popping box. */
-
-// Expanding height reflows the whole column, so cap how many images animate
-// at once. A short cascade stays smooth even when a whole column resolves.
-const expandQueue = [];
-let expansionsActive = 0;
-const MAX_CONCURRENT_EXPANSIONS = 2;
-
-function expandMedia(media) {
-  expandQueue.push(media);
-  pumpMediaExpansions();
-}
-
-function pumpMediaExpansions() {
-  while (expansionsActive < MAX_CONCURRENT_EXPANSIONS && expandQueue.length) {
-    const media = expandQueue.shift();
-    if (!media.isConnected) continue;
-    expansionsActive += 1;
-    expandMediaNow(media, () => {
-      expansionsActive -= 1;
-      pumpMediaExpansions();
-    });
-  }
-}
-
-function expandMediaNow(media, onDone) {
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const width = reduced ? 0 : media.getBoundingClientRect().width;
-  if (!width) {
-    media.classList.remove("is-entering");
-    media.style.height = "";
-    media.style.opacity = "";
-    onDone();
-    return;
-  }
-  const target = Math.round(width * 9 / 16);
-
-  media.classList.remove("is-entering");
-  media.classList.add("is-expanding");
-  media.style.height = "0px";
-  media.style.opacity = "0";
-  media.style.willChange = "height";
-  void media.offsetHeight;
-
-  requestAnimationFrame(() => {
-    media.style.transition =
-      "height 480ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease";
-    media.style.height = `${target}px`;
-    media.style.opacity = "1";
-  });
-
-  let finished = false;
-  const cleanup = () => {
-    if (finished) return;
-    finished = true;
-    media.removeEventListener("transitionend", onEnd);
-    media.classList.remove("is-expanding");
-    media.style.height = "";
-    media.style.opacity = "";
-    media.style.transition = "";
-    media.style.willChange = "";
-    onDone();
-  };
-  const onEnd = (e) => {
-    if (e.propertyName === "height") cleanup();
-  };
-  media.addEventListener("transitionend", onEnd);
-  setTimeout(cleanup, 800);
-}
+// Only cards in the mounted group are indexed. Streamed translations can
+// patch a single card without walking every column on each frame.
+const cardNodes = new Map();
 
 function renderArticle(item) {
   const node   = els.template.content.firstElementChild.cloneNode(true);
@@ -538,10 +402,6 @@ function renderArticle(item) {
     };
   } else {
     media.remove();
-    // Lazy-load og:image for items without a feed image but with a real article URL.
-    if (state.withImages && articleUrl && new URL(articleUrl).hostname !== "news.google.com") {
-      scheduleLazyImage(node, articleUrl);
-    }
   }
 
   // --- Time (rendered in the links row) ---
@@ -584,9 +444,6 @@ function renderArticle(item) {
   // --- Links row ---
   const links = node.querySelector(".links");
 
-  // Remove template's expand-toggle (re-added later by addExpandButtons)
-  node.querySelector(".expand-toggle")?.remove();
-
   // --- Source-specific features ---
   buildSourceFeatures(node, item, sourceKey, links);
 
@@ -599,16 +456,20 @@ function renderArticle(item) {
     discussion.remove();
   }
 
-  // --- Move time into links row ---
-  const timeEl = node.querySelector("time");
-  if (timeEl) {
-    timeEl.classList.add("card-time");
-    if (sourceKey === "hn") {
-      const hnStats = node.querySelector(".card-stats");
-      (hnStats || links).insertBefore(timeEl, (hnStats || links).firstChild);
-    } else {
-      links.insertBefore(timeEl, links.firstChild);
-    }
+  if (sourceKey === "hn") node.querySelector(".card-stats")?.prepend(time);
+
+  cardNodes.set(item.id, node);
+  if (!hasImage && state.withImages && articleUrl && new URL(articleUrl).hostname !== "news.google.com") {
+    scheduleLazyImage(node, articleUrl);
+  }
+  if (!item._translateRequested && shouldTranslateSource(sourceKey)) {
+    ensureTranslationObserver();
+    translationObserver.observe(node);
+  }
+  if (!node.dataset.noExpand) {
+    ensureExpandObserver();
+    if (expandObserver) expandObserver.observe(node);
+    else requestAnimationFrame(() => queueExpandMeasure(node));
   }
 
   return node;
@@ -807,6 +668,7 @@ function buildSourceFeatures(node, item, sourceKey, links) {
 // sessions don't let the Map grow without bound; evict oldest entries.
 const LAZY_IMAGE_CACHE_MAX = 200;
 const lazyImageCache = new Map();
+const pendingPreviews = new Map();
 // Article URLs whose image has already played its entrance this session, so
 // re-rendering a card (group switch, reflow) doesn't replay the grow animation.
 const revealedLazyImages = new Set();
@@ -826,6 +688,7 @@ function lazyImageCacheSet(key, value) {
   while (lazyImageCache.size > LAZY_IMAGE_CACHE_MAX) {
     const oldest = lazyImageCache.keys().next().value;
     lazyImageCache.delete(oldest);
+    revealedLazyImages.delete(oldest);
   }
 }
 
@@ -840,7 +703,7 @@ function ensureLazyImageObserver() {
       const node = entry.target;
       lazyImageObserver.unobserve(node);
       const url = node.dataset.lazyImageUrl;
-      if (!url) return;
+      if (!url || !node.isConnected) return;
       loadLazyImage(node, url);
     });
   }, { rootMargin: "240px 0px" });
@@ -849,14 +712,29 @@ function ensureLazyImageObserver() {
 function scheduleLazyImage(node, articleUrl) {
   if (!articleUrl) return;
   const cached = lazyImageCacheGet(articleUrl);
-  if (cached !== undefined) {
-    node.dataset.lazyImageUrl = articleUrl;
-    if (cached) applyLazyImage(node, cached);
+  if (cached === null) return;
+  node.dataset.lazyImageUrl = articleUrl;
+  if (cached && revealedLazyImages.has(articleUrl)) {
+    applyLazyImage(node, cached);
     return;
   }
   ensureLazyImageObserver();
-  node.dataset.lazyImageUrl = articleUrl;
   lazyImageObserver.observe(node);
+}
+
+async function fetchPreviewImage(articleUrl) {
+  try {
+    const resp = await fetch(`/api/preview-image?url=${encodeURIComponent(articleUrl)}`);
+    if (!resp.ok) return;
+    const data = await resp.json();
+    const img = httpUrl(data.image);
+    lazyImageCacheSet(articleUrl, img || null);
+    return img;
+  } catch {
+    // Allow another attempt when the card is next rendered.
+  } finally {
+    pendingPreviews.delete(articleUrl);
+  }
 }
 
 async function loadLazyImage(node, articleUrl) {
@@ -865,16 +743,9 @@ async function loadLazyImage(node, articleUrl) {
     if (cached) applyLazyImage(node, cached);
     return;
   }
-  try {
-    const resp = await fetch(`/api/preview-image?url=${encodeURIComponent(articleUrl)}`);
-    if (!resp.ok) return;
-    const data = await resp.json();
-    const img = httpUrl(data.image);
-    lazyImageCacheSet(articleUrl, img || null);
-    if (img && node.isConnected) applyLazyImage(node, img);
-  } catch {
-    // Allow another attempt when the card is next rendered.
-  }
+  if (!pendingPreviews.has(articleUrl)) pendingPreviews.set(articleUrl, fetchPreviewImage(articleUrl));
+  const img = await pendingPreviews.get(articleUrl);
+  if (img && node.isConnected) applyLazyImage(node, img);
 }
 
 function applyLazyImage(node, imageUrl) {
@@ -900,7 +771,9 @@ function applyLazyImage(node, imageUrl) {
   let img = media.querySelector("img");
   if (!img) {
     img = document.createElement("img");
-    img.loading = "eager";
+    // The card observer already gated a new preview. Native lazy loading
+    // cannot see inside its zero-height slot on WebKit.
+    img.loading = entering ? "eager" : "lazy";
     img.decoding = "async";
     img.alt = "";
     media.appendChild(img);
@@ -908,24 +781,17 @@ function applyLazyImage(node, imageUrl) {
   const item = findItemById(node.dataset.itemId);
   img.alt = item ? toText(item.title || "") : "";
   node.classList.add("has-image");
-  node.classList.add("lazy-image-loaded");
 
-  if (entering) {
-    // Collapse until the bitmap is ready; the card copy keeps its place.
-    media.classList.add("is-entering");
-    media.style.height = "0px";
-    media.style.opacity = "0";
-  }
+  if (entering) media.classList.add("preview", "is-entering");
 
   img.src = imageUrl;
   setupImageReveal(node, media, img, () => {
     revealedLazyImages.add(revealKey);
-    if (entering) expandMedia(media);
+    media.classList.remove("is-entering");
   });
   img.onerror = () => {
     media.remove();
     node.classList.remove("has-image");
-    node.classList.remove("lazy-image-loaded");
   };
 }
 
@@ -950,6 +816,7 @@ function ensureTranslationObserver() {
 }
 
 function enqueueTranslation(node) {
+  if (!node.isConnected) return;
   const item = findItemById(node.dataset.itemId);
   if (!item || item._translateRequested) return;
   if (!shouldTranslateSource(item.source)) return;
@@ -970,22 +837,8 @@ function flushTranslationQueue() {
   translationFlushId = null;
   for (const [sourceKey, items] of translationQueue) {
     translationQueue.delete(sourceKey);
-    translateVisible(sourceKey, items.filter((item) => state.items.includes(item)));
+    translateVisible(sourceKey, items.filter((item) => findItemById(item.id) === item));
   }
-}
-
-/** (Re)observe all on-screen cards that still need translation.  Safe to
- *  call after any render — disconnects first so removed nodes don't leak. */
-function observeCardsForTranslation() {
-  ensureTranslationObserver();
-  translationObserver.disconnect();
-  const itemsById = new Map(state.items.map((item) => [item.id, item]));
-  feedCards().forEach((node) => {
-    const item = itemsById.get(node.dataset.itemId);
-    if (item && !item._translateRequested && shouldTranslateSource(item.source)) {
-      translationObserver.observe(node);
-    }
-  });
 }
 
 // =========================================================================
@@ -998,7 +851,7 @@ function renderColumnBody(column, animate = false) {
     const node = renderArticle(item);
     // Only the first screenful animates in. Cards below (and in off-screen
     // columns) skip the work entirely and appear immediately when scrolled to.
-    if (animate && index < 12) {
+    if (animate && index < 6) {
       node.classList.add("story-enter");
       node.style.setProperty("--stagger", String(index));
     }
@@ -1006,7 +859,7 @@ function renderColumnBody(column, animate = false) {
   });
   if (column.items.length) return frag;
 
-  if (state.pendingSources.has(column.source) && !state.sourceCounts.has(column.source)) {
+  if (state.pendingSources.has(column.source) && !state.sourceUpdates.has(column.source)) {
     for (let i = 0; i < 3; i++) {
       const skeleton = document.createElement("div");
       skeleton.className = "story-skeleton";
@@ -1026,14 +879,14 @@ function renderColumnBody(column, animate = false) {
     const empty = document.createElement("p");
     empty.className = "column-empty";
     const unavailable = state.sourceErrors.has(column.source)
-      || (state.feedError && !state.sourceCounts.has(column.source));
+      || (state.feedError && !state.sourceUpdates.has(column.source));
     empty.textContent = unavailable ? "暂时无法加载此来源" : "暂无文章";
     frag.append(empty);
   }
   return frag;
 }
 
-/** Build a column's masthead: brand tile + name/tagline + item count. */
+/** Build a column's masthead: brand tile, name, tagline and freshness. */
 function buildColumnHead(meta) {
   const head = document.createElement("div");
   head.className = "column-head";
@@ -1096,13 +949,12 @@ function buildColumnElement(meta) {
   list.setAttribute("aria-label", meta.label + "文章");
   columnEl.append(buildColumnHead(meta), list);
   updateColumnStatus(columnEl);
-  list.append(renderColumnBody(meta, true));
+  list.append(renderColumnBody(meta));
   return columnEl;
 }
 
 function updateColumnStatus(column) {
   const key = column.dataset.source;
-  const known = state.sourceCounts.has(key);
   const update = state.sourceUpdates.get(key);
   const stale = update?.stale || state.sourceErrors.has(key);
   const time = column.querySelector(".column-update");
@@ -1113,11 +965,16 @@ function updateColumnStatus(column) {
     time.textContent = (stale ? "缓存 · " : "") + formatRelativeTime(update.fetchedAt);
     time.title = "来源更新于 " + new Date(update.fetchedAt).toLocaleString("zh-CN");
   }
-  column.classList.toggle("column-stale", Boolean(stale && known));
+  column.classList.toggle("column-stale", Boolean(stale && update));
 }
 
 function renderColumns() {
   lazyImageObserver?.disconnect();
+  cardRevealObserver?.disconnect();
+  expandObserver?.disconnect();
+  translationObserver?.disconnect();
+  pendingExpandMeasures.clear();
+  cardNodes.clear();
   els.feed.replaceChildren(...groupColumns().map(buildColumnElement));
 }
 
@@ -1125,7 +982,7 @@ function renderFeedStatus() {
   const names = [...state.sourceErrors].map((key) =>
     SOURCES.find((source) => source.key === key)?.label || key);
   const message = state.feedError
-    ? state.items.length ? "更新中断，已保留当前文章。" : "新闻加载失败，请重试。"
+    ? state.itemsById.size ? "更新中断，已保留当前文章。" : "新闻加载失败，请重试。"
     : names.length ? "暂时无法更新：" + names.join("、") : "";
   els.errorBox.hidden = state.loading || !message;
   if (!els.errorBox.hidden) els.feedError.textContent = message;
@@ -1155,31 +1012,22 @@ function updateColumn(col, changed = true) {
   if (!changed) return;
 
   const list = column.querySelector(".column-list");
-  const top = list.scrollTop;
   const focused = list.contains(document.activeElement) ? document.activeElement.closest(".story") : null;
-  const hadCards = cardsIn(column).length > 0;
-  const hadSkeleton = Boolean(list.querySelector(".story-skeleton"));
-
-  const commit = () => {
-    for (const card of cardsIn(column)) lazyImageObserver?.unobserve(card);
-    list.replaceChildren(renderColumnBody(col, !hadCards));
-    list.scrollTop = top;
-    if (focused) {
-      const card = cardsIn(column).find((node) => node.dataset.itemId === focused.dataset.itemId);
-      (card?.querySelector(".title[href]") || list).focus({ preventScroll: true });
-    }
-  };
-
-  if (hadSkeleton && !prefersReducedMotion()) {
-    clearTimeout(list._swapTimer);
-    list.classList.add("is-skeleton-out");
-    list._swapTimer = setTimeout(() => {
-      list.classList.remove("is-skeleton-out");
-      commit();
-      list._swapTimer = null;
-    }, 120);
-  } else {
-    commit();
+  const cards = cardsIn(column);
+  for (const card of cards) {
+    lazyImageObserver?.unobserve(card);
+    cardRevealObserver?.unobserve(card);
+    expandObserver?.unobserve(card);
+    translationObserver?.unobserve(card);
+    pendingExpandMeasures.delete(card);
+    cardNodes.delete(card.dataset.itemId);
+  }
+  // Keep the scrolling element in place. Insert the real cards immediately,
+  // so a fast stream can finish without leaving observers on skeletons.
+  list.replaceChildren(renderColumnBody(col, !cards.length));
+  if (focused) {
+    const card = cardNodes.get(focused.dataset.itemId);
+    (card?.querySelector(".title[href]") || list).focus({ preventScroll: true });
   }
 }
 
@@ -1208,10 +1056,15 @@ function queueExpandMeasure(story) {
 
 function flushExpandQueue() {
   expandTimer = null;
+  // Finish every layout read before adding or removing buttons.
+  const measurements = [];
   for (const story of pendingExpandMeasures) {
-    if (story.isConnected) measureExpandToggle(story);
+    if (!story.isConnected || story.classList.contains("expanded")) continue;
+    const summary = story.querySelector(".summary");
+    measurements.push([story, summary.scrollHeight > summary.clientHeight + 1]);
   }
   pendingExpandMeasures.clear();
+  for (const [story, clipped] of measurements) updateExpandToggle(story, clipped);
 }
 
 function ensureExpandObserver() {
@@ -1225,22 +1078,10 @@ function ensureExpandObserver() {
   }, { rootMargin: "300px 0px" });
 }
 
-function scheduleExpandButtons() {
-  ensureExpandObserver();
-  for (const story of els.feed.querySelectorAll(".story")) {
-    if (story.dataset.expandChecked === "1") continue;
-    if (story.dataset.noExpand === "1") continue;
-    story.dataset.expandChecked = "1";
-    if (expandObserver) expandObserver.observe(story);
-    else queueExpandMeasure(story);
-  }
-}
-
 /** Re-measure a card after its summary text changed (translation). */
 function recheckExpandToggle(story) {
   if (!story?.isConnected || story.dataset.noExpand === "1") return;
   if (story.classList.contains("expanded")) return;
-  story.dataset.expandChecked = "";
   if (expandObserver) {
     expandObserver.unobserve(story);
     expandObserver.observe(story);
@@ -1249,13 +1090,9 @@ function recheckExpandToggle(story) {
   }
 }
 
-function measureExpandToggle(story) {
-  if (story.dataset.noExpand === "1" || story.classList.contains("expanded")) return;
-  const summary = story.querySelector(".summary");
-  if (!summary || !summary.textContent.trim()) return;
-
+function updateExpandToggle(story, clipped) {
   const existing = story.querySelector(".expand-toggle");
-  if (summary.scrollHeight <= summary.clientHeight + 1) {
+  if (!clipped) {
     existing?.remove();
     return;
   }
@@ -1268,7 +1105,6 @@ function measureExpandToggle(story) {
   btn.setAttribute("aria-expanded", "false");
   btn.addEventListener("click", () => {
     const expanded = story.classList.toggle("expanded");
-    btn.setAttribute("aria-expanded", expanded);
     btn.textContent = expanded ? "收起" : "展开";
     btn.setAttribute("aria-expanded", String(expanded));
   });
@@ -1294,8 +1130,8 @@ function measureExpandToggle(story) {
 const pendingTranslations = [];
 let translationRafId = null;
 
-function scheduleTranslationUpdate(itemId, field) {
-  pendingTranslations.push({ itemId, field });
+function scheduleTranslationUpdate(item, field) {
+  pendingTranslations.push({ item, field });
   if (translationRafId === null) {
     translationRafId = requestAnimationFrame(flushTranslationUpdates);
   }
@@ -1303,21 +1139,15 @@ function scheduleTranslationUpdate(itemId, field) {
 
 function flushTranslationUpdates() {
   translationRafId = null;
-  const updates = pendingTranslations.splice(0);
-  if (!updates.length) return;
-
-  // Index once per frame instead of scanning the DOM and state for every
-  // streamed field.
-  const nodes = new Map();
-  for (const node of feedCards()) nodes.set(node.dataset.itemId, node);
-  const items = new Map(state.items.map((item) => [item.id, item]));
-
-  for (const { itemId, field } of updates) {
-    const node = nodes.get(itemId);
-    const item = items.get(itemId);
-    if (node && item) updateItemTranslation(node, item, field);
+  let titlesChanged = false;
+  for (const { item, field } of pendingTranslations) {
+    const node = cardNodes.get(item.id);
+    if (!node || findItemById(item.id) !== item) continue;
+    updateItemTranslation(node, item, field);
+    if (field === "title") titlesChanged = true;
   }
-  if (state.searchQuery) applySearchFilter();
+  pendingTranslations.length = 0;
+  if (titlesChanged && state.searchQuery) applySearchFilter();
 }
 
 function updateItemTranslation(node, item, field) {
@@ -1346,17 +1176,11 @@ function updateItemTranslation(node, item, field) {
 export function render() {
   renderCategoryTabs();
   renderColumns();
-  refreshColumns();
-}
-
-function refreshColumns() {
   applySearchFilter();
-  scheduleExpandButtons();
-  observeCardsForTranslation();
 }
 
 function scrollBehavior() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  return prefersReducedMotion() ? "auto" : "smooth";
 }
 
 // =========================================================================
@@ -1466,7 +1290,7 @@ function dismissSummaryModal() {
   };
 
   // Respect reduced-motion: close immediately when animations are disabled.
-  if (!card || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (!card || prefersReducedMotion()) {
     finish();
     return;
   }
@@ -1694,7 +1518,6 @@ function updateSummaryButton() {
 // =========================================================================
 
 const vim = { selectedId: null, pendingG: false, gTimer: null };
-function feedCards() { return $$(".story"); }
 function columnEls() { return $$(".column"); }
 function cardsIn(col) { return col ? [...col.querySelectorAll(".story")] : []; }
 
@@ -1704,10 +1527,6 @@ function visibleCardsIn(col) {
 
 function visibleColumns() {
   return $$(".column:not(.hidden-by-search)");
-}
-
-function cardIndexById(cards, id) {
-  return id ? cards.findIndex((n) => n.dataset.itemId === id) : -1;
 }
 
 function columnInView(column) {
@@ -1755,10 +1574,9 @@ function clearSelection() {
 
 function restoreSelection() {
   if (!vim.selectedId) return;
-  const cards = $$(".story:not(.hidden-by-search)");
-  const idx = cardIndexById(cards, vim.selectedId);
-  if (idx === -1) clearSelection();
-  else paintSelection(cards[idx]);
+  const card = cardNodes.get(vim.selectedId);
+  if (!card || card.classList.contains("hidden-by-search")) clearSelection();
+  else if (!card.classList.contains("selected")) paintSelection(card);
 }
 
 function selectCard(node, { scroll = true } = {}) {
@@ -1823,7 +1641,6 @@ function openSearch() {
 }
 
 function closeSearch() {
-  state.searchQuery = "";
   els.searchBar.hidden = true;
   els.searchButton?.setAttribute("aria-expanded", "false");
   els.searchInput.value = "";
@@ -1837,6 +1654,10 @@ function closeSearch() {
 
 function applySearchFilter() {
   const query = (els.searchInput.value || "").trim().toLowerCase();
+  if (!query && !state.searchQuery) {
+    restoreSelection();
+    return;
+  }
   state.searchQuery = query;
 
   let totalVisible = 0;
@@ -1846,8 +1667,9 @@ function applySearchFilter() {
     const cards = cardsIn(col);
     let colVisible = 0;
     cards.forEach((card) => {
-      const titleEl = card.querySelector(".title");
-      const titles = [titleEl?.textContent || "", titleEl?.title || ""];
+      // Translated text may still be fading in. Search both versions now.
+      const item = findItemById(card.dataset.itemId);
+      const titles = [item?.title || item?.summary || "", item?.titleOriginal || ""];
       const match = !query || titles.some((title) => title.toLowerCase().includes(query));
       card.classList.toggle("hidden-by-search", !match);
       if (match) colVisible++;
@@ -2001,26 +1823,30 @@ function setupApiBridge() {
           render();
         } else {
           for (const column of groupColumns()) {
-            if (!column.items.length && !state.sourceCounts.has(column.source)) updateColumn(column);
+            if (!state.sourceUpdates.has(column.source)) updateColumn(column);
           }
           applySearchFilter();
         }
         renderFeedStatus();
         break;
       case "source": {
-        const column = groupColumns().find(({ source }) => source === payload.key);
-        if (column) {
-          updateColumn(column, payload.changed);
-          refreshColumns();
+        const source = sourceMeta(payload.key);
+        if (source?.group === state.activeGroup) {
+          updateColumn(sourceColumn(source), payload.changed);
+          applySearchFilter();
         }
         renderFeedStatus();
         break;
       }
-      case "translate": scheduleTranslationUpdate(payload.itemId, payload.field); break;
+      case "translate": scheduleTranslationUpdate(payload.item, payload.field); break;
       case "settled":
-        for (const column of groupColumns()) updateColumn(column, !column.items.length);
+        for (const column of groupColumns()) {
+          if (!column.items.length || state.sourceErrors.has(column.source)) {
+            updateColumn(column, !column.items.length);
+          }
+        }
         renderFeedStatus();
-        refreshColumns();
+        applySearchFilter();
         break;
     }
   });
@@ -2099,7 +1925,6 @@ export function init() {
   cacheElements();
   setupApiBridge();
   bindEvents();
-  setupGlassSheen(els.categoryTabs);
   setTheme(state.theme);
   applyReadingSize();
   startLastUpdatedTimer();

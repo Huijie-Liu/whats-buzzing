@@ -4,8 +4,8 @@
   "description": "多源新闻聚合，AI 翻译与要闻总结",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f7f6f3",
-  "theme_color": "#fcfbf8",
+  "background_color": "#eef2ff",
+  "theme_color": "#eef2ff",
   "icons": [
     {
       "src": "/favicon.svg",

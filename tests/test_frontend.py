@@ -100,11 +100,11 @@ def _make_ndjson(*events):
     return "\n".join(json.dumps(e, ensure_ascii=False) for e in events) + "\n"
 
 
-def _mock_api_routes(page):
+def _mock_api_routes(page, sources, preview_image=None):
     """Intercept API calls so no real HTTP requests leave the test."""
 
     def handle_feed(route):
-        body = _make_ndjson(MOCK_SOURCE_EVENT, MOCK_DONE_EVENT)
+        body = _make_ndjson(*sources, MOCK_DONE_EVENT)
         route.fulfill(
             status=200,
             content_type="application/x-ndjson; charset=utf-8",
@@ -145,7 +145,7 @@ def _mock_api_routes(page):
         route.fulfill(status=200, json={"text": "Mock preview"})
 
     def handle_preview_image(route):
-        route.fulfill(status=200, json={"image": None})
+        route.fulfill(status=200, json={"image": preview_image})
 
     page.route("**/api/feed**", handle_feed)
     page.route("**/api/translate**", handle_translate)
@@ -205,9 +205,9 @@ class FrontendTests(unittest.TestCase):
 
     # -- helpers -----------------------------------------------------------
 
-    def _go(self):
+    def _go(self, *sources, preview_image=None):
         """Navigate to the app and mock API routes."""
-        _mock_api_routes(self._page)
+        _mock_api_routes(self._page, sources or (MOCK_SOURCE_EVENT,), preview_image)
         self._page.goto(f"http://127.0.0.1:{_server_port}/", wait_until="networkidle")
         # Wait for feed skeleton to appear and then be replaced.
         self._page.wait_for_selector(".story", timeout=10000)
@@ -231,6 +231,69 @@ class FrontendTests(unittest.TestCase):
         self._go()
         cards = self._page.locator(".story")
         self.assertGreaterEqual(cards.count(), 1)
+
+    def test_fast_feed_initializes_translation_and_expand(self):
+        """Source and done in the same chunk must observe cards, not skeletons."""
+        item = {
+            "id": "zhihu-1", "source": "zhihu", "title": "长摘要",
+            "summary": "这个摘要需要超过两行才能显示展开按钮。" * 12,
+        }
+        self._go(MOCK_SOURCE_EVENT, {"type": "source", "key": "zhihu", "items": [item]})
+        page = self._page
+        title = page.locator('.story[data-item-id="hn-1"] .title')
+        page.wait_for_selector('.story-hn .title[title]', timeout=3000)
+        self.assertEqual(title.text_content(), MOCK_TRANSLATE_EVENT["translated"])
+        self.assertEqual(title.get_attribute("title"), MOCK_SOURCE_EVENT["items"][0]["title"])
+        toggle = page.locator(".story-zhihu .expand-toggle")
+        toggle.click(timeout=3000)
+        self.assertEqual(toggle.get_attribute("aria-expanded"), "true")
+        toggle.click()
+        self.assertEqual(toggle.get_attribute("aria-expanded"), "false")
+        page.keyboard.press("/")
+        for query in ("新的", "Show HN"):
+            page.locator("#searchInput").fill(query)
+            self.assertTrue(title.is_visible())
+            self.assertEqual(page.locator("#searchCount").text_content(), "1 / 4 篇")
+        page.keyboard.press("Escape")
+        self.assertEqual(page.locator(".story.hidden-by-search").count(), 0)
+
+    def test_unchanged_refresh_preserves_card_and_briefing_original(self):
+        """Reuse a cached source while keeping the briefing in original feed order."""
+        source = dict(MOCK_SOURCE_EVENT, fetchedAt=MOCK_DONE_EVENT["updatedAt"])
+        page = self._page
+        self._go(source)
+        first = page.wait_for_selector('.story-hn .title[title]', timeout=3000)
+        with page.expect_response("**/api/feed**"):
+            page.keyboard.press("r")
+        page.wait_for_selector('#feed[aria-busy="false"]')
+        self.assertTrue(first.evaluate("node => node.isConnected"))
+        self.assertEqual(first.text_content(), MOCK_TRANSLATE_EVENT["translated"])
+        with page.expect_request("**/api/summary") as summary:
+            page.locator("#summaryButton").click()
+        titles = [item["title"] for item in summary.value.post_data_json["items"]]
+        self.assertEqual(titles, [item["title"] for item in source["items"]])
+
+    def test_shared_lazy_preview(self):
+        """Duplicate URLs in visible columns share one preview and both reveal it."""
+        requests = []
+        self._page.on("request", lambda req: requests.append(req.url))
+        url = "https://example.com/shared"
+        sources = [
+            {"type": "source", "key": key, "items": [
+                {"source": key, "id": key + "-1", "title": "共享预览", "url": url}
+            ]}
+            for key in ("zhihu", "linux_do_top")
+        ]
+        self._go(*sources, preview_image=f"http://127.0.0.1:{_server_port}/favicon.svg")
+        self._page.wait_for_function(
+            """() => {
+                const images = [...document.querySelectorAll('.story img.is-loaded')];
+                return images.length === 2 && images.every(img =>
+                    img.clientHeight > 0 && img.parentElement.clientHeight === img.clientHeight
+                );
+            }""", timeout=5000,
+        )
+        self.assertEqual(sum("/api/preview-image?" in req for req in requests), 1)
 
     def test_column_masthead_identity(self):
         """Each column shows its brand mark, tagline and persona."""
@@ -342,6 +405,29 @@ class FrontendTests(unittest.TestCase):
         self._page.wait_for_timeout(600)
         active = self._page.locator(".category-tab.active").text_content() or ""
         self.assertIn("科技", active)
+
+    def test_dock_alignment_and_glass_fallbacks(self):
+        """The lens follows the selected grid cell without a resize animation."""
+        page = self._page
+        page.emulate_media(reduced_motion="reduce", contrast="more")
+        self._go()
+        for selector in (".story", ".column", "#categoryTabs", "#summaryButton"):
+            blur = page.locator(selector).first.evaluate("el => getComputedStyle(el).backdropFilter")
+            self.assertEqual(blur, "none")
+        page.keyboard.press("5")
+        glider = page.locator(".category-glider")
+        self.assertEqual(glider.evaluate("el => getComputedStyle(el).transitionDuration"), "0s")
+        for width in (320, 393, 600, 601, 1200):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 800})
+                target = page.locator('.category-tab[data-group="sports"]').bounding_box()
+                box = glider.bounding_box()
+                for prop in ("x", "y", "width", "height"):
+                    self.assertAlmostEqual(box[prop], target[prop], delta=1)
+                brief = page.locator("#summaryButton").bounding_box()
+                self.assertGreater(brief["x"], target["x"] + target["width"])
+                if width <= 600:
+                    self.assertAlmostEqual(brief["y"], target["y"], delta=2)
 
     def test_search_filter(self):
         """Search filters cards by title."""

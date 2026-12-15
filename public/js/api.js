@@ -1,7 +1,7 @@
 // Feed, on-demand translation and AI briefing requests.
 
 import { streamNdjson } from './utils.js';
-import { SOURCES, state } from './core.js';
+import { SOURCES, state, findItemById } from './core.js';
 
 let feedRequest = null;
 let summarySnapshot = [];
@@ -40,26 +40,29 @@ export async function loadFeed() {
         return false;
       }
       if (event.type === "source") {
-        const oldItems = state.items.filter((item) => item.source === event.key);
-        const unchanged = event.fetchedAt && event.fetchedAt === state.sourceUpdates.get(event.key)?.fetchedAt;
-        const items = unchanged ? oldItems : (event.items || []);
+        const previous = state.sourceUpdates.get(event.key);
+        const unchanged = event.fetchedAt && event.fetchedAt === previous?.fetchedAt;
+        const items = unchanged ? previous.items : (event.items || []);
         received.set(event.key, items);
         if (!unchanged) {
-          const previous = new Map(oldItems.map((item) => [item.id, item]));
           for (const item of items) {
-            const old = previous.get(item.id);
+            const old = findItemById(item.id);
+            if (!old) continue;
             for (const field of ["title", "summary"]) {
               const original = field + "Original";
-              if (old?.[original] && old[original] === item[field]) {
+              if (old[original] && old[original] === item[field]) {
                 item[original] = old[original];
                 item[field] = old[field];
               }
             }
           }
-          state.items = state.items.filter((item) => item.source !== event.key).concat(items);
+          for (const item of previous?.items || []) state.itemsById.delete(item.id);
+          for (const item of items) state.itemsById.set(item.id, item);
         }
-        state.sourceCounts.set(event.key, event.count ?? items.length);
-        state.sourceUpdates.set(event.key, { fetchedAt: event.fetchedAt, stale: !!event.stale });
+        state.sourceUpdates.set(event.key, {
+          items, count: event.count ?? items.length, fetchedAt: event.fetchedAt, stale: !!event.stale,
+          displayItems: unchanged ? previous.displayItems : null,
+        });
         state.sourceErrors.delete(event.key);
         state.pendingSources.delete(event.key);
         onFeedStateChange?.("source", { key: event.key, changed: !unchanged });
@@ -70,15 +73,7 @@ export async function loadFeed() {
     if (!finished) throw new Error("新闻流中断，请重试");
 
     state.sourceErrors = new Set((finished.errors || []).map((error) => error.source));
-    summarySnapshot = [...received.values()].flat().map((item) => ({
-      source: item.source,
-      title: item.titleOriginal || item.title || "",
-      summary: Array.from(item.summaryOriginal || item.summary || "").slice(0, 100).join(""),
-      url: item.url || "",
-      discussionUrl: item.discussionUrl || "",
-      section: item.section || "",
-      publishedAt: item.publishedAt || "",
-    }));
+    summarySnapshot = [...received.values()].flat();
     if (summarySnapshot.length) {
       const updatedAt = [...state.sourceUpdates.values()]
         .map((source) => source.fetchedAt).filter(Boolean).sort().pop();
@@ -126,11 +121,11 @@ export async function translateVisible(sourceKey, items) {
       if (event.type !== "translate") return;
       const item = requested.get(event.itemId);
       const field = event.field;
-      if (!item || !state.items.includes(item) || !["title", "summary"].includes(field)) return;
+      if (!item || findItemById(item.id) !== item || !["title", "summary"].includes(field)) return;
       const original = field + "Original";
       item[original] ||= item[field];
       item[field] = event.translated;
-      onFeedStateChange?.("translate", { itemId: item.id, field });
+      onFeedStateChange?.("translate", { item, field });
     });
   } catch {
     // Keep the source text when translation is unavailable.
@@ -187,10 +182,20 @@ export async function startSummaryFetch({ refresh = false } = {}) {
   refreshSummary();
   let completed;
   try {
+    // Truncate and serialize originals only when a briefing is requested.
+    const items = summarySnapshot.map((item) => ({
+      source: item.source,
+      title: item.titleOriginal || item.title || "",
+      summary: Array.from(item.summaryOriginal || item.summary || "").slice(0, 100).join(""),
+      url: item.url || "",
+      discussionUrl: item.discussionUrl || "",
+      section: item.section || "",
+      publishedAt: item.publishedAt || "",
+    }));
     const response = await fetch("/api/summary", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items: summarySnapshot, refresh }),
+      body: JSON.stringify({ items, refresh }),
       signal: request.signal,
     });
     if (!response.ok) {

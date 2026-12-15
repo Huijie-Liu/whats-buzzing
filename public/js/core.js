@@ -2,8 +2,6 @@
 // core.js — State management, storage, utilities & configuration
 // =========================================================================
 
-import { toText, formatRelativeTime, isLiveTitle, escapeHtml } from './utils.js';
-
 // ---- Configuration -------------------------------------------------------
 
 export const SOURCE_GROUPS = [
@@ -64,8 +62,7 @@ function loadReadIds() {
 
 export const state = {
   activeGroup: initialSourceGroup(),
-  items: [],
-  sourceCounts: new Map(),
+  itemsById: new Map(),
   sourceUpdates: new Map(),
   sourceErrors: new Set(),
   pendingSources: new Set(),
@@ -113,7 +110,7 @@ export function isInActiveGroup(item) {
 }
 
 export function sourceCount(sourceKey) {
-  return Math.min(state.sourceCounts.get(sourceKey) || 0, MAX_ITEMS_PER_TAB);
+  return Math.min(state.sourceUpdates.get(sourceKey)?.count || 0, MAX_ITEMS_PER_TAB);
 }
 
 // Sources whose content is already Chinese — skip translation.
@@ -144,28 +141,21 @@ export const groupScrollState = new Map();
 // Zhihu hot list) — preserve the server order instead of sorting by time.
 const RANKED_SOURCES = new Set(["zhihu", "google_zh", "linux_do_top", "hupu_nba", "hupu_soccer", "hupu_lol", "hn"]);
 
-/** One entry per source in the active group.  Ranked sources keep
- *  server order; the rest are sorted newest-first. */
+// Keep the original feed order for the briefing. Only sort the source being
+// displayed, and reuse its ordered view until that source changes.
+export function sourceColumn(source) {
+  const update = state.sourceUpdates.get(source.key);
+  if (update && !update.displayItems) {
+    const compare = RANKED_SOURCES.has(source.key)
+      ? (a, b) => (a.rank ?? 9999) - (b.rank ?? 9999)
+      : (a, b) => (b.publishedAt || "").localeCompare(a.publishedAt || "");
+    update.displayItems = update.items.slice().sort(compare).slice(0, MAX_ITEMS_PER_TAB);
+  }
+  return { ...source, source: source.key, items: update?.displayItems || [] };
+}
+
 export function groupColumns() {
-  return activeGroupSources().map((source) => {
-    let items = state.items.filter((item) => item.source === source.key);
-    if (RANKED_SOURCES.has(source.key)) {
-      // Preserve server rank order (items already sorted by rank)
-      items.sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999));
-    } else {
-      items.sort((a, b) => (b.publishedAt || "").localeCompare(a.publishedAt || ""));
-    }
-    items = items.slice(0, MAX_ITEMS_PER_TAB);
-    return {
-      source: source.key,
-      label: source.label,
-      accent: source.accent,
-      persona: source.persona,
-      mark: source.mark,
-      tagline: source.tagline,
-      items,
-    };
-  });
+  return activeGroupSources().map(sourceColumn);
 }
 
 /** Flat list of every item currently on screen (across all columns). */
@@ -174,5 +164,5 @@ export function displayedItems() {
 }
 
 export function findItemById(id) {
-  return state.items.find((item) => item.id === id);
+  return state.itemsById.get(id);
 }
