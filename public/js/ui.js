@@ -81,7 +81,7 @@ export function setTheme(theme) {
   state.theme = next;
   localStorage.setItem("themeMode", state.theme);
   document.body.classList.toggle("theme-dark", state.theme === "dark");
-  $('meta[name="theme-color"]').content = state.theme === "dark" ? "#080e1b" : "#eef2ff";
+  $('meta[name="theme-color"]').content = state.theme === "dark" ? "#050911" : "#eef2ff";
   syncThemeButton(els.theme);
 }
 

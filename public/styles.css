@@ -83,22 +83,22 @@
 
 body.theme-dark {
   color-scheme: dark;
-  --bg: #080e1b;
-  --panel: #141d2b;
+  --bg: #050911;
+  --panel: #101722;
   --ink: #f4f8ff;
   --muted: #b1bfd4;
   --line: rgba(225, 239, 255, 0.13);
   --line-strong: rgba(225, 239, 255, 0.28);
-  --soft: #273247;
+  --soft: #1e293a;
   --accent-ink: #9fe6ff;
   --focus: #75dcff;
-  --glass-tint: rgba(19, 32, 52, 0.73);
-  --glass-border: rgba(225, 239, 255, 0.2);
-  --glass-shine: rgba(198, 225, 255, 0.1);
-  --glass-highlight: rgba(225, 244, 255, 0.31);
+  --glass-tint: rgba(12, 21, 36, 0.77);
+  --glass-border: rgba(225, 239, 255, 0.16);
+  --glass-shine: rgba(198, 225, 255, 0.075);
+  --glass-highlight: rgba(225, 244, 255, 0.26);
   --glass-shadow: 0 14px 38px rgba(1, 5, 15, 0.44), 0 2px 6px rgba(1, 5, 15, 0.25);
-  --column-tint: rgba(11, 21, 39, 0.36);
-  --card-tint: linear-gradient(145deg, rgba(107, 137, 172, 0.24), rgba(26, 39, 62, 0.54) 67%, rgba(56, 81, 107, 0.36));
+  --column-tint: rgba(8, 15, 28, 0.4);
+  --card-tint: linear-gradient(145deg, rgba(92, 119, 154, 0.21), rgba(19, 29, 47, 0.56) 67%, rgba(44, 63, 87, 0.35));
   --card-shadow: 0 4px 10px rgba(2, 8, 21, 0.15);
   --skeleton-sheen: rgba(217, 237, 255, 0.08);
   --skeleton-base: rgba(187, 209, 245, 0.13);
@@ -154,11 +154,11 @@ body::before {
 }
 body.theme-dark::before {
   background:
-    radial-gradient(ellipse at 4% 6%, #104970, transparent 46%),
-    radial-gradient(ellipse at 84% -4%, #633749, transparent 42%),
-    radial-gradient(ellipse at 97% 78%, #0f4351, transparent 45%),
-    radial-gradient(ellipse at 20% 108%, #35236b, transparent 52%),
-    #080e1b;
+    radial-gradient(ellipse at 4% 6%, #0b3756, transparent 46%),
+    radial-gradient(ellipse at 84% -4%, #4b2838, transparent 42%),
+    radial-gradient(ellipse at 97% 78%, #0c343f, transparent 45%),
+    radial-gradient(ellipse at 20% 108%, #281a50, transparent 52%),
+    var(--bg);
 }
 
 a { color: inherit; text-decoration: none; }
@@ -453,8 +453,8 @@ body.reading-xlarge { --reading-scale: 1.16; }
 }
 body.theme-dark .category-glider {
   background:
-    radial-gradient(ellipse at 50% 125%, rgba(63, 197, 255, 0.52), transparent 70%),
-    linear-gradient(155deg, rgba(206, 235, 255, 0.32), rgba(88, 157, 255, 0.12) 56%, rgba(50, 104, 180, 0.34));
+    radial-gradient(ellipse at 50% 125%, rgba(63, 197, 255, 0.44), transparent 70%),
+    linear-gradient(155deg, rgba(206, 235, 255, 0.26), rgba(88, 157, 255, 0.1) 56%, rgba(50, 104, 180, 0.3));
   box-shadow:
     inset 0 1px 2px rgba(225, 248, 255, 0.46),
     inset 0 -1px 2px rgba(168, 236, 255, 0.42),
