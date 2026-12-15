@@ -854,6 +854,35 @@ class RunTranslationJobsTests(unittest.TestCase):
         from src.ai import _run_translation_jobs
         self.assertEqual(_run_translation_jobs([]), {})
 
+    def test_content_cache_handles_overlapping_batches_and_duplicates(self):
+        from src import ai
+        calls = []
+
+        def mock_call(prompt, **kw):
+            calls.append(prompt)
+            return iter(['{"0":"甲","1":"乙"}'] if len(calls) == 1 else ['{"0":"丙"}'])
+
+        ai._call_ai_api_stream = mock_call
+        a, b, c = [({"id": text}, "title", text) for text in ("Alpha", "Bravo", "Charlie")]
+        self.assertEqual(ai._run_translation_jobs([a, a, b]), {"0": "甲", "1": "甲", "2": "乙"})
+        self.assertEqual(ai._run_translation_jobs([b, c, a]), {"0": "乙", "1": "丙", "2": "甲"})
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0].count("Alpha"), 1)
+        self.assertNotIn("Bravo", calls[1])
+        self.assertNotIn("Alpha", calls[1])
+
+    def test_partial_translation_results_only_retry_missing_fields(self):
+        from src import ai
+        calls = []
+        ai._call_ai_api_stream = lambda prompt, **kw: calls.append(prompt) or iter(['{"0":"结果"}'])
+        batch = [{"id": "a", "title": "Headline", "summary": "Missing paragraph"}]
+        events = [json.loads(line) for line in ai.translate_events(batch, "bbc")]
+        self.assertEqual(events[-1], {"type": "done", "missing": ["a"]})
+        events = [json.loads(line) for line in ai.translate_events(batch, "bbc")]
+        self.assertEqual(events[-1]["missing"], [])
+        self.assertNotIn("Headline", calls[1])
+        self.assertIn("Missing paragraph", calls[1])
+
     def test_cache_hit_skips_ai_call(self):
         import src.ai
         from src.ai import _run_translation_jobs
@@ -901,6 +930,22 @@ class RunTranslationJobsTests(unittest.TestCase):
         result = _run_translation_jobs(jobs)
         self.assertEqual(result.get("0"), "译文0")
         self.assertNotIn("note", result)
+
+
+class RequestLimitTests(unittest.TestCase):
+    def test_clients_receive_retry_after(self):
+        from unittest.mock import patch
+        import server
+
+        client = server.app.test_client()
+        with patch("src.app.allow_ai_request", return_value=False):
+            resp = client.post("/api/translate", json={"source": "hn", "items": [{"id": "a"}]})
+            self.assertEqual(resp.status_code, 429)
+            self.assertEqual(resp.headers.get("Retry-After"), "60")
+        with patch("src.app.PREVIEW_LIMITER.allow", return_value=False):
+            resp = client.get("/api/preview-image?url=https://example.com")
+            self.assertEqual(resp.status_code, 429)
+            self.assertEqual(resp.headers.get("Retry-After"), "60")
 
 
 class NonTranslatableSourcesSyncTests(unittest.TestCase):

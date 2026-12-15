@@ -112,7 +112,7 @@ def _mock_api_routes(page, sources, preview_image=None):
         )
 
     def handle_translate(route):
-        body = _make_ndjson(MOCK_TRANSLATE_EVENT)
+        body = _make_ndjson(MOCK_TRANSLATE_EVENT, {"type": "done"})
         route.fulfill(
             status=200,
             content_type="application/x-ndjson; charset=utf-8",
@@ -195,7 +195,7 @@ class FrontendTests(unittest.TestCase):
 
         self._pw = sync_playwright().start()
         self._browser = self._pw.chromium.launch(headless=True)
-        self._context = self._browser.new_context()
+        self._context = self._browser.new_context(service_workers="block")
         self._page = self._context.new_page()
 
     def tearDown(self):
@@ -219,6 +219,194 @@ class FrontendTests(unittest.TestCase):
         self._go()
         title = self._page.title()
         self.assertIn("What's Buzzing", title)
+
+    def test_blocked_storage_keeps_feed_interactive(self):
+        page = self._page
+        errors = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        page.add_init_script("""
+            Storage.prototype.getItem = () => { throw new DOMException('Denied', 'SecurityError') };
+            Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError') };
+        """)
+        self._go()
+        for key in ("t", "a", "2", "1"):
+            page.keyboard.press(key)
+        self.assertTrue(page.locator("body.theme-dark.reading-large").count())
+        self.assertEqual(page.locator(".story-hn").count(), 3)
+        page.locator(".story-hn .title").first.evaluate(
+            "link => {link.addEventListener('click', e => e.preventDefault()); link.click()}"
+        )
+        self.assertEqual(page.locator(".story-hn.read").count(), 1)
+        self.assertFalse(errors)
+
+    def test_reader_settings_prepaint_system_and_override(self):
+        page = self._page
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.emulate_media(color_scheme="dark", reduced_motion="reduce")
+        # Inspect the boot theme with the entry module held back.
+        _mock_api_routes(page, [MOCK_SOURCE_EVENT])
+        entry = []
+        page.route("**/js/app.js", lambda route: entry.append(route))
+        page.goto(f"http://127.0.0.1:{_server_port}/", wait_until="commit")
+        page.wait_for_selector("body.theme-dark", state="attached", timeout=3000)
+        self.assertEqual(page.locator('meta[name="theme-color"]').get_attribute("content"), "#050911")
+        page.unroute("**/js/app.js")
+        for route in entry:
+            route.continue_()
+        page.wait_for_selector(".story-hn", state="attached", timeout=5000)
+        page.emulate_media(color_scheme="light")
+        page.wait_for_selector("body:not(.theme-dark)", state="attached")
+        page.locator("#readerButton").click()
+        page.locator('input[value="dark"]').check()
+        page.locator('input[value="xlarge"]').check()
+        page.keyboard.press("Escape")
+        self.assertFalse(page.locator("#readerSettings").is_visible())
+        page.reload()
+        page.wait_for_selector(".story-hn", state="attached", timeout=5000)
+        self.assertEqual(page.locator("body.theme-dark.reading-xlarge").count(), 1)
+        page.locator("#readerButton").click()
+        page.locator('input[value="system"]').check()
+        self.assertEqual(page.locator("body.theme-dark").count(), 0)
+
+    def test_translation_backoff_refresh_and_dedup(self):
+        page = self._page
+        source = dict(MOCK_SOURCE_EVENT, items=MOCK_SOURCE_EVENT["items"][:1],
+                      fetchedAt=MOCK_DONE_EVENT["updatedAt"])
+        _mock_api_routes(page, [source])
+        calls = []
+
+        def translate(route):
+            calls.append(time.monotonic())
+            if len(calls) == 1:
+                route.fulfill(status=429, headers={"Retry-After": "1"}, json={})
+            else:
+                route.fulfill(body=_make_ndjson(MOCK_TRANSLATE_EVENT, {"type": "done"}))
+
+        page.route("**/api/translate", translate)
+        with page.expect_response("**/api/translate"):
+            page.goto(f"http://127.0.0.1:{_server_port}/")
+        page.keyboard.press("r")
+        page.wait_for_selector('.story-hn .title[title]', state="attached", timeout=5000)
+        self.assertGreaterEqual(calls[1] - calls[0], 0.95)
+        source["fetchedAt"] = "2026-07-01T10:35:00Z"
+        with page.expect_response("**/api/feed**"):
+            page.keyboard.press("r")
+        page.wait_for_timeout(750)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(page.locator(".story-hn .title").text_content(), MOCK_TRANSLATE_EVENT["translated"])
+
+    def test_preview_concurrency_and_layout_stability(self):
+        page = self._page
+        page.set_viewport_size({"width": 393, "height": 850})
+        items = [{"source": "zhihu", "id": str(i), "title": f"热点话题 {i}",
+                  "url": f"https://example.com/{i}"} for i in range(10)]
+        _mock_api_routes(page, [{"type": "source", "key": "zhihu", "items": items}])
+        held = []
+        def hold_preview(route):
+            held.append(route)
+
+        page.route("**/api/preview-image**", hold_preview)
+        page.goto(f"http://127.0.0.1:{_server_port}/")
+        page.wait_for_selector(".story-zhihu")
+        page.wait_for_timeout(600)
+        self.assertEqual(len(held), 4)
+        fourth = page.locator(".story-zhihu .title").nth(3)
+        before = fourth.bounding_box()["y"]
+        page.unroute("**/api/preview-image**", hold_preview)
+        for route in held:
+            route.fulfill(json={"image": f"http://127.0.0.1:{_server_port}/favicon.svg"})
+        page.wait_for_function("document.querySelectorAll('.preview img.is-loaded').length === 4",
+                               timeout=4000)
+        self.assertAlmostEqual(fourth.bounding_box()["y"], before, delta=1)
+
+    def test_scroll_batches_visible_translations(self):
+        page = self._page
+        page.emulate_media(reduced_motion="reduce")
+        page.set_viewport_size({"width": 1440, "height": 600})
+        items = [{"source": "hn", "id": f"row-{i}", "title": f"Story number {i}",
+                  "url": f"https://news.google.com/{i}"} for i in range(20)]
+        batches = []
+
+        def record(request):
+            if request.url.endswith("/api/translate"):
+                batches.append([row["id"] for row in request.post_data_json["items"]])
+
+        page.on("request", record)
+        self._go(dict(MOCK_SOURCE_EVENT, items=items, count=len(items)))
+        self.assertEqual(len(batches), 1)
+        column = page.locator("#source-hn .column-list")
+        for _ in range(4):
+            column.evaluate("el => el.scrollTop += 100")
+            page.wait_for_timeout(50)
+        page.wait_for_timeout(650)
+        self.assertEqual(len(batches), 2)
+        self.assertGreater(len(batches[1]), 1)
+        self.assertFalse(set(batches[0]) & set(batches[1]))
+
+    def test_summary_uses_first_eligible_source_and_isolates_keys(self):
+        page = self._page
+        page.emulate_media(reduced_motion="reduce")
+        page.add_init_script("""
+            const original = window.fetch;
+            window.fetch = (url, opts) => {
+                if (!url.startsWith('/api/feed')) return original(url, opts);
+                return Promise.resolve(new Response(new ReadableStream({start(c) {
+                    window.emit = obj => c.enqueue(new TextEncoder().encode(JSON.stringify(obj) + '\\n'));
+                }})));
+            };
+        """)
+        _mock_api_routes(page, [])
+        page.goto(f"http://127.0.0.1:{_server_port}/")
+        page.evaluate("s => window.emit(s)", {"type": "source", "key": "zhihu", "items": [
+            {"source": "zhihu", "id": "z", "title": "热榜", "url": "https://example.com/z"}
+        ]})
+        page.wait_for_selector(".story-zhihu")
+        page.keyboard.press("j")
+        page.keyboard.press("s")
+        with page.expect_request("**/api/summary", timeout=3000) as req:
+            page.evaluate("s => window.emit(s)", MOCK_SOURCE_EVENT)
+        self.assertEqual({i["source"] for i in req.value.post_data_json["items"]}, {"hn"})
+        page.wait_for_selector(".summary-overview")
+        self.assertEqual(page.locator("#feed").get_attribute("aria-busy"), "true")
+        self.assertTrue(page.locator("main").evaluate("el => el.inert"))
+        page.evaluate("""() => {
+            window.clicks = 0;
+            document.querySelector('.story.selected .title').onclick = e => { e.preventDefault(); clicks++; };
+        }""")
+        for key in ("Enter", "j", "4", "Tab", "Tab"):
+            page.keyboard.press(key)
+        self.assertEqual(page.evaluate("clicks"), 0)
+        self.assertEqual(page.locator(".story.selected").get_attribute("data-item-id"), "z")
+        self.assertTrue(page.evaluate("!!document.activeElement.closest('.summary-overlay')"))
+        page.evaluate("s => window.emit(s)", {"type": "source", "key": "bbc", "items": [
+            {"source": "bbc", "id": "b", "title": "New story"}
+        ]})
+        page.evaluate("s => window.emit(s)", MOCK_DONE_EVENT)
+        with page.expect_request("**/api/summary", timeout=3000) as update:
+            page.locator(".update-brief").click(timeout=3000)
+        self.assertEqual(len(update.value.post_data_json["items"]), 4)
+        page.keyboard.press("Escape")
+        self.assertFalse(page.locator("main").evaluate("el => el.inert"))
+
+    def test_resize_remeasures_summaries_and_selection_clears_dock(self):
+        page = self._page
+        page.emulate_media(reduced_motion="reduce")
+        page.set_viewport_size({"width": 520, "height": 820})
+        items = [{"source": "zhihu", "id": str(i), "title": f"热榜第 {i} 条"} for i in range(20)]
+        items[0]["summary"] = "这是一段用于测试的新闻摘要内容，" * 4
+        self._go({"type": "source", "key": "zhihu", "items": items})
+        toggle = page.locator(".story-zhihu .expand-toggle")
+        self.assertEqual(toggle.count(), 0)
+        page.set_viewport_size({"width": 320, "height": 820})
+        toggle.wait_for(state="visible", timeout=3000)
+        for _ in range(16):
+            page.keyboard.press("j")
+            rect = page.locator(".story.selected").bounding_box()
+            self.assertLessEqual(rect["y"] + rect["height"], page.locator("#categoryTabs").bounding_box()["y"])
+        page.set_viewport_size({"width": 520, "height": 820})
+        page.keyboard.press("g")
+        page.keyboard.press("g")
+        toggle.wait_for(state="detached", timeout=3000)
 
     def test_category_tabs_rendered(self):
         """All 5 category tabs are present."""
@@ -411,7 +599,7 @@ class FrontendTests(unittest.TestCase):
         page = self._page
         page.emulate_media(reduced_motion="reduce", contrast="more")
         self._go()
-        for selector in (".story", ".column", "#categoryTabs", "#summaryButton"):
+        for selector in (".story", ".column", "#categoryTabs", "#summaryButton", "#readerButton"):
             blur = page.locator(selector).first.evaluate("el => getComputedStyle(el).backdropFilter")
             self.assertEqual(blur, "none")
         page.keyboard.press("5")
@@ -425,6 +613,9 @@ class FrontendTests(unittest.TestCase):
                 for prop in ("x", "y", "width", "height"):
                     self.assertAlmostEqual(box[prop], target[prop], delta=1)
                 brief = page.locator("#summaryButton").bounding_box()
+                reader = page.locator("#readerButton").bounding_box()
+                first = page.locator(".category-tab").first.bounding_box()
+                self.assertLess(reader["x"] + reader["width"], first["x"])
                 self.assertGreater(brief["x"], target["x"] + target["width"])
                 if width <= 600:
                     self.assertAlmostEqual(brief["y"], target["y"], delta=2)

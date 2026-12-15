@@ -466,42 +466,42 @@ def _apply_translations(jobs, translations, source_key, event_q=None):
 
 
 def _run_translation_jobs(jobs):
-    """Resolve translations for a list of (item, field, original) jobs.
-
-    Checks the translation cache first; on a miss performs a single batch
-    AI call, and if that returns nothing (truncated JSON) retries in
-    smaller chunks.  Returns ``{str(index): translated_text}`` or ``{}``
-    on failure.  Caches successful results."""
-    if not jobs:
-        return {}
-
-    cache_key = hashlib.sha256(
-        "\x00".join(original for _, _, original in jobs).encode("utf-8")
-    ).hexdigest()
+    """Cache each field by content so changing viewport batches can overlap."""
     now = time.time()
-    cached = TRANSLATION_CACHE.get(cache_key, now)
-    if cached is not None:
-        return cached
+    keys = []
+    resolved = {}
+    pending = {}
+    for job in jobs:
+        _, field, original = job
+        key = (field, hashlib.sha256(original.encode("utf-8")).digest())
+        keys.append(key)
+        if key in resolved or key in pending:
+            continue
+        cached = TRANSLATION_CACHE.get(key, now)
+        if cached is None:
+            pending[key] = job
+        else:
+            resolved[key] = cached
 
-    translations = _translate_batch(jobs, max_tokens=8192)
+    def save_results(batch_keys, results):
+        for index, key in enumerate(batch_keys):
+            text = results.get(str(index))
+            if isinstance(text, str) and text.strip():
+                resolved[key] = text.strip()
+                TRANSLATION_CACHE.set(key, resolved[key], now)
 
-    if not translations and len(jobs) > 10:
-        batch_size = 10
-        translations = {}
-        for start in range(0, len(jobs), batch_size):
-            batch = jobs[start:start + batch_size]
-            batch_result = _translate_batch(batch, max_tokens=8192)
-            for local_i, text in batch_result.items():
-                try:
-                    absolute_i = start + int(local_i)
-                except (TypeError, ValueError):
-                    continue
-                if 0 <= absolute_i < len(jobs):
-                    translations[str(absolute_i)] = text
+    if pending:
+        misses = list(pending.values())
+        missing_keys = list(pending)
+        translations = _translate_batch(misses)
+        if not translations and len(misses) > 10:
+            # A truncated response can be recovered in smaller batches.
+            for start in range(0, len(misses), 10):
+                save_results(missing_keys[start:start + 10], _translate_batch(misses[start:start + 10]))
+        else:
+            save_results(missing_keys, translations)
 
-    if translations:
-        TRANSLATION_CACHE.set(cache_key, translations, now)
-    return translations
+    return {str(i): resolved[key] for i, key in enumerate(keys) if key in resolved}
 
 
 def translate_items(items, source_key, event_q=None):
@@ -546,6 +546,8 @@ def translate_events(items_data, source_key):
     jobs = []
     for item_data in items_data:
         item_id = item_data.get("id", "")
+        if not isinstance(item_id, str):
+            continue
         title = _text_field(item_data, "title", 500)
         if title:
             jobs.append(({"id": item_id}, "title", title))
@@ -564,12 +566,12 @@ def translate_events(items_data, source_key):
         yield json.dumps({"type": "error", "message": str(exc)}, ensure_ascii=False)
         return
 
+    missing = set()
     for i, (item, field, original) in enumerate(jobs):
-        translated = translations.get(str(i), "")
-        if not isinstance(translated, str):
-            translated = str(translated)
-        translated = translated.strip()
-        if translated and translated != original:
+        translated = translations.get(str(i))
+        if not translated:
+            missing.add(item["id"])
+        elif translated != original:
             yield json.dumps({
                 "type": "translate",
                 "itemId": item["id"],
@@ -577,7 +579,8 @@ def translate_events(items_data, source_key):
                 "translated": translated,
             }, ensure_ascii=False)
 
-    yield json.dumps({"type": "done"}, ensure_ascii=False)
+    # A successful HTTP stream may still lack individual model results.
+    yield json.dumps({"type": "done", "missing": sorted(missing)}, ensure_ascii=False)
 
 
 # ── Summary generation ─────────────────────────────────────────────────

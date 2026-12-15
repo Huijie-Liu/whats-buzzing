@@ -83,13 +83,19 @@ def read_ai_items(max_bytes, max_items):
     return payload, items
 
 
+def rate_limited():
+    response = json_response({"error": "请求过于频繁，请稍后再试"}, status=429)
+    response.headers["Retry-After"] = "60"
+    return response
+
+
 def ai_limit_response(endpoint):
     try:
         if allow_ai_request(endpoint, request_ip()):
             return None
     except AIServiceError as exc:
         return json_response({"error": str(exc)}, status=503)
-    return json_response({"error": "请求过于频繁，请稍后再试"}, status=429)
+    return rate_limited()
 
 
 # ── Feed streaming ─────────────────────────────────────────────────────
@@ -210,14 +216,14 @@ def create_flask_app():
     @flask_app.get("/api/preview")
     def flask_preview():
         if not PREVIEW_LIMITER.allow(request_ip()):
-            return json_response({"error": "请求过于频繁，请稍后再试"}, status=429)
+            return rate_limited()
         payload, status = preview_payload(request.args.get("url", ""))
         return json_response(payload, status=status)
 
     @flask_app.get("/api/preview-image")
     def flask_preview_image():
         if not PREVIEW_LIMITER.allow(request_ip()):
-            return json_response({"error": "请求过于频繁，请稍后再试"}, status=429)
+            return rate_limited()
         payload, status = preview_image_payload(request.args.get("url", ""))
         return json_response(payload, status=status)
 

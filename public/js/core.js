@@ -43,16 +43,28 @@ export const THEME_STORAGE_KEY     = "themeMode";
 export const READING_SIZE_KEY      = "readingSize";
 export const MAX_READ_IDS          = 2000;
 
+// Preferences are optional. The in-memory state stays authoritative when
+// privacy settings block access or the origin runs out of storage.
+function readSetting(key) {
+  try { return localStorage.getItem(key); }
+  catch { return null; }
+}
+
+export function saveSetting(key, value) {
+  try { localStorage.setItem(key, value); }
+  catch { /* Keep the change for this session. */ }
+}
+
 // ---- State ---------------------------------------------------------------
 
 function initialSourceGroup() {
-  const stored = localStorage.getItem("activeSourceGroup");
+  const stored = readSetting("activeSourceGroup");
   return SOURCE_GROUPS.some((g) => g.key === stored) ? stored : "hot";
 }
 
 function loadReadIds() {
   try {
-    const parsed = JSON.parse(localStorage.getItem(READ_STORAGE_KEY) || "[]");
+    const parsed = JSON.parse(readSetting(READ_STORAGE_KEY) || "[]");
     if (!Array.isArray(parsed)) return new Set();
     return new Set(parsed.filter(Boolean).slice(-MAX_READ_IDS));
   } catch {
@@ -60,6 +72,7 @@ function loadReadIds() {
   }
 }
 
+const themeMode = readSetting(THEME_STORAGE_KEY);
 export const state = {
   activeGroup: initialSourceGroup(),
   itemsById: new Map(),
@@ -67,8 +80,8 @@ export const state = {
   sourceErrors: new Set(),
   pendingSources: new Set(),
   withImages: true,
-  theme: localStorage.getItem(THEME_STORAGE_KEY) || "light",
-  readingSize: localStorage.getItem(READING_SIZE_KEY) || "standard",
+  themeMode: ["light", "dark"].includes(themeMode) ? themeMode : "system",
+  readingSize: readSetting(READING_SIZE_KEY) || "standard",
   loading: false,
   feedError: "",
   readIds: loadReadIds(),
@@ -81,7 +94,7 @@ export const state = {
 export function saveReadIds() {
   const ids = Array.from(state.readIds).slice(-MAX_READ_IDS);
   state.readIds = new Set(ids);
-  localStorage.setItem(READ_STORAGE_KEY, JSON.stringify(ids));
+  saveSetting(READ_STORAGE_KEY, JSON.stringify(ids));
 }
 
 export function markRead(item) {
@@ -129,7 +142,7 @@ export function shouldTranslateSource(sourceKey) {
 export function setActiveGroup(groupKey) {
   if (!SOURCE_GROUPS.some((g) => g.key === groupKey)) return;
   state.activeGroup = groupKey;
-  localStorage.setItem("activeSourceGroup", groupKey);
+  saveSetting("activeSourceGroup", groupKey);
 }
 
 // Per-group scroll/selection state preservation

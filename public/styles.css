@@ -373,7 +373,7 @@ body.reading-xlarge { --reading-scale: 1.16; }
 
 /* The outer edge catches light twice. The middle stays clear enough for
    the colors under each floating control to come through. */
-.category-tabs, .search-bar, .summary-fab {
+.category-tabs, .search-bar, .summary-fab, .reader-fab {
   border: 1px solid var(--glass-border);
   background:
     linear-gradient(170deg, var(--glass-shine), transparent 42%),
@@ -389,7 +389,7 @@ body.reading-xlarge { --reading-scale: 1.16; }
   backdrop-filter: var(--glass-blur);
 }
 
-.category-tabs::before, .summary-fab::before, .category-glider::before {
+.category-tabs::before, .summary-fab::before, .reader-fab::before, .category-glider::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -404,7 +404,7 @@ body.reading-xlarge { --reading-scale: 1.16; }
 /* WebKit can accept a filter URL but omit the backdrop when compositing.
    Keep its native blur and enough tint to protect the labels either way. */
 @supports (-webkit-backdrop-filter: blur(1px)) {
-  .category-tabs, .search-bar, .summary-fab {
+  .category-tabs, .search-bar, .summary-fab, .reader-fab {
     background-color: color-mix(in srgb, var(--panel) 66%, var(--glass-tint));
   }
 }
@@ -499,8 +499,8 @@ body.theme-dark .category-glider {
   .category-tabs {
     width: calc(100% - 24px);
     bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-    /* Reserve a touch target for the brief alongside the five categories. */
-    padding-right: 62px;
+    /* Aa and the brief share the dock without taking part in the drag grid. */
+    padding-inline: 60px;
   }
   .category-tab { height: 50px; }
 }
@@ -1129,11 +1129,10 @@ a.stat-badge:hover {
    10. COMPONENTS: BUTTONS
    ========================================================================= */
 
-/* ---- AI Summary button ---- */
+/* ---- Floating controls ---- */
 
-.summary-fab {
+.reader-fab, .summary-fab {
   position: fixed;
-  right: 24px;
   bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   z-index: 40;
   display: grid;
@@ -1145,6 +1144,13 @@ a.stat-badge:hover {
   cursor: pointer;
   transition: transform 220ms var(--ease-spring);
 }
+.reader-fab {
+  left: 24px;
+  color: var(--ink);
+  font: 600 20px/1 var(--font-display);
+  letter-spacing: -0.05em;
+}
+.summary-fab { right: 24px; }
 .summary-fab svg {
   display: block;
   width: 25px;
@@ -1154,9 +1160,9 @@ a.stat-badge:hover {
 }
 body.theme-dark .summary-fab svg { color: #ffdf90; fill: #fdaf3d; }
 @media (hover: hover) {
-  .summary-fab:hover { transform: translateY(-2px) scale(1.04); }
+  .reader-fab:hover, .summary-fab:hover { transform: translateY(-2px) scale(1.04); }
 }
-.summary-fab:active { transform: scale(0.94); }
+.reader-fab:active, .summary-fab:active { transform: scale(0.94); }
 .summary-fab.summary-loading { border-color: #ffcd71; }
 .summary-fab.summary-done::after {
   content: "";
@@ -1170,18 +1176,71 @@ body.theme-dark .summary-fab svg { color: #ffdf90; fill: #fdaf3d; }
   box-shadow: 0 0 0 2px var(--panel);
 }
 @media (max-width: 600px) {
-  .summary-fab {
-    right: 20px;
+  .reader-fab { left: 20px; }
+  .summary-fab { right: 20px; }
+  .reader-fab, .summary-fab {
     bottom: calc(20px + env(safe-area-inset-bottom, 0px));
     z-index: 81;
     width: 48px;
     height: 48px;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
-    background: linear-gradient(150deg, var(--glass-shine), rgba(255, 186, 85, 0.22));
+    background: linear-gradient(150deg, var(--glass-shine), rgba(122, 185, 255, 0.22));
     box-shadow: inset 0 1px 0 var(--glass-highlight), 0 2px 6px rgba(24, 47, 86, 0.12);
   }
+  .summary-fab { background: linear-gradient(150deg, var(--glass-shine), rgba(255, 186, 85, 0.22)); }
 }
+@media (max-width: 369px) {
+  .category-tabs { padding-inline: 50px; width: calc(100% - 16px); max-width: none; }
+  .reader-fab, .summary-fab { width: 46px; height: 46px; bottom: calc(21px + env(safe-area-inset-bottom, 0px)); }
+  .reader-fab { left: 11px; font-size: 18px; }
+  .summary-fab { right: 11px; }
+}
+
+/* ---- Reading preferences ---- */
+.reader-settings {
+  width: min(348px, calc(100% - 32px));
+  padding: 0;
+  color: var(--ink);
+  background: linear-gradient(150deg, var(--glass-shine), transparent 46%), var(--panel);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 1px var(--glass-highlight), var(--glass-shadow);
+}
+.reader-settings[open] { animation: fade-up var(--ease-slow) both; }
+.reader-settings::backdrop { background: var(--overlay-bg); }
+.reader-settings form { display: grid; gap: 18px; padding: 18px 20px 22px; }
+.reader-settings h2 { font-size: 18px; margin: 0; }
+.reader-settings .summary-close { width: 36px; height: 36px; border-radius: 50%; }
+.reader-settings fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+.reader-settings legend { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.reading-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--soft);
+}
+.reading-options label { position: relative; }
+.reading-options input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.reading-options span {
+  display: grid;
+  place-items: center;
+  height: 42px;
+  border-radius: 12px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 550;
+}
+.reading-options input[value="large"] + span { font-size: 16px; }
+.reading-options input[value="xlarge"] + span { font-size: 18px; }
+.reading-options input:checked + span {
+  color: var(--accent-ink);
+  background: var(--panel);
+  box-shadow: 0 1px 4px rgba(1, 9, 24, 0.14), inset 0 0 0 1px var(--glass-border);
+  font-weight: 700;
+}
+.reading-options input:focus-visible + span { outline: 2px solid var(--focus); }
 
 .sr-status,
 .summary-button-label {
@@ -1879,15 +1938,30 @@ body.theme-dark .summary-fab svg { color: #ffdf90; fill: #fdaf3d; }
   to   { background-position: -200% 0; }
 }
 
-/* The preview slot stays collapsed until its image is ready. The grid
-   resolves the final aspect ratio even if the viewport changes mid-reveal. */
-.media.is-entering { grid-template-rows: 0fr; opacity: 0; }
-.media.preview {
-  background: transparent;
-  transition: grid-template-rows 260ms var(--ease-spring), opacity 140ms ease;
+/* An unknown preview gets a compact, stable slot. Only feed-supplied
+   photos use the wide 16:9 layout. The copy never moves when a URL resolves. */
+.story[data-lazy-image-url] {
+  grid-template-columns: minmax(0, 1fr) 76px;
+  min-height: 74px;
+  contain-intrinsic-block-size: auto 126px;
 }
+.story[data-lazy-image-url] .story-body {
+  grid-area: 1 / 1;
+  padding-right: 10px;
+}
+.story .media.preview {
+  display: grid;
+  grid-area: 1 / 2;
+  align-self: start;
+  margin-top: 12px;
+  width: 64px;
+  height: 48px;
+  border-radius: 10px;
+}
+.media.preview img { height: 48px; }
+.media.preview.is-loading { background: transparent; }
 
-.media.is-loading:not(.is-entering) {
+.media.is-loading:not(.preview) {
   background: linear-gradient(
     90deg,
     var(--soft) 15%,
@@ -1898,7 +1972,7 @@ body.theme-dark .summary-fab svg { color: #ffdf90; fill: #fdaf3d; }
   animation: skeleton-shimmer 1.5s linear infinite;
 }
 
-.media.is-loading:not(.is-entering)::after {
+.media.is-loading:not(.preview)::after {
   content: "";
   position: absolute;
   left: 50%;
@@ -1979,17 +2053,17 @@ button, .title, .media {
     scroll-behavior: auto !important;
   }
 
-  .category-icon, .summary-fab, .story, .media img { transform: none !important; }
+  .category-icon, .summary-fab, .reader-fab, .story, .media img { transform: none !important; }
   .load-bar span { width: 100%; opacity: 0.6; }
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .category-tabs, .summary-fab, .search-bar, .kbd-card { background: var(--panel); }
+  .category-tabs, .summary-fab, .reader-fab, .search-bar, .kbd-card { background: var(--panel); }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   body::before, body.theme-dark::before { background: var(--bg); }
-  .category-tabs, .summary-fab, .search-bar, .summary-card, .kbd-card,
+  .category-tabs, .summary-fab, .reader-fab, .search-bar, .summary-card, .kbd-card,
   .column, .column-head, .story, .story.read, .story-skeleton {
     background: var(--panel);
     border-color: var(--line-strong);
@@ -2000,7 +2074,7 @@ button, .title, .media {
     background: var(--soft);
     box-shadow: inset 0 0 0 1px var(--accent-ink);
   }
-  .dock-sheen, .category-tabs::before, .category-glider::before, .summary-fab::before { display: none; }
+  .dock-sheen, .category-tabs::before, .category-glider::before, .summary-fab::before, .reader-fab::before { display: none; }
 }
 
 @media (prefers-contrast: more) {

@@ -57,6 +57,32 @@ export function formatRelativeTime(value) {
 }
 
 
+// Preview and translation have separate server limits. Bound each queue
+// even during rapid scrolling, and respect a shared-IP cooldown on 429.
+export class RequestBudget {
+  constructor(limit = 30, windowMs = 60000) {
+    this.limit = limit;
+    this.windowMs = windowMs;
+    this.starts = [];
+    this.blockedUntil = 0;
+  }
+
+  delay() {
+    const now = Date.now();
+    while (this.starts.length && this.starts[0] + this.windowMs <= now) this.starts.shift();
+    const next = this.starts.length >= this.limit ? this.starts[0] + this.windowMs : 0;
+    return Math.max(0, Math.max(next, this.blockedUntil) - now);
+  }
+
+  record() { this.starts.push(Date.now()); }
+
+  pause(response) {
+    const value = response.headers.get("Retry-After");
+    const ms = Number(value) > 0 ? Number(value) * 1000 : Date.parse(value) - Date.now();
+    this.blockedUntil = Math.max(this.blockedUntil, Date.now() + (ms > 0 ? ms : this.windowMs));
+  }
+}
+
 // ---- NDJSON stream reader ---------------------------------------------
 
 /**

@@ -4,7 +4,18 @@ import { streamNdjson } from './utils.js';
 import { SOURCES, state, findItemById } from './core.js';
 
 let feedRequest = null;
-let summarySnapshot = [];
+// Same editorial scope as summary_allowed() in src/ai.py.
+const briefingSources = new Set(SOURCES.filter(({ key, group }) =>
+  ["general", "business", "tech"].includes(group) || key === "hn" || key === "google_zh"
+).map(({ key }) => key));
+
+function briefingItems() {
+  return [...briefingSources]
+    .filter((key) => !state.pendingSources.has(key) && !state.sourceErrors.has(key))
+    .flatMap((key) => state.sourceUpdates.get(key)?.items || [])
+    .filter((item) => (item.titleOriginal || item.title || "").trim());
+}
+
 let onFeedStateChange = null;
 let onSummaryRefresh = null;
 
@@ -19,12 +30,11 @@ export async function loadFeed() {
   state.feedError = "";
   state.sourceErrors = new Set();
   state.pendingSources = new Set(SOURCES.map(({ key }) => key));
-  summarySnapshot = [];
   resetSummary();
   refreshSummary();
   onFeedStateChange?.("loading");
 
-  const received = new Map();
+  let receivedItems = false;
   let finished;
   try {
     const response = await fetch(`/api/feed?source=all&group=${encodeURIComponent(state.activeGroup)}`, {
@@ -43,12 +53,17 @@ export async function loadFeed() {
         const previous = state.sourceUpdates.get(event.key);
         const unchanged = event.fetchedAt && event.fetchedAt === previous?.fetchedAt;
         const items = unchanged ? previous.items : (event.items || []);
-        received.set(event.key, items);
+        receivedItems ||= items.length > 0;
         if (!unchanged) {
           for (const item of items) {
             const old = findItemById(item.id);
             if (!old) continue;
-            for (const field of ["title", "summary"]) {
+            const fields = ["title", "summary"];
+            if (old._translated && fields.every((field) =>
+              (old[field + "Original"] || old[field] || "") === (item[field] || ""))) {
+              item._translated = true;
+            }
+            for (const field of fields) {
               const original = field + "Original";
               if (old[original] && old[original] === item[field]) {
                 item[original] = old[original];
@@ -66,6 +81,12 @@ export async function loadFeed() {
         state.sourceErrors.delete(event.key);
         state.pendingSources.delete(event.key);
         onFeedStateChange?.("source", { key: event.key, changed: !unchanged });
+        if (summaryState.waiting && briefingSources.has(event.key) && items.length) {
+          // Include sibling source events already buffered in this stream chunk.
+          queueMicrotask(() => {
+            if (summaryState.waiting && feedRequest === request) void startSummaryFetch();
+          });
+        }
       }
     });
 
@@ -73,8 +94,7 @@ export async function loadFeed() {
     if (!finished) throw new Error("新闻流中断，请重试");
 
     state.sourceErrors = new Set((finished.errors || []).map((error) => error.source));
-    summarySnapshot = [...received.values()].flat();
-    if (summarySnapshot.length) {
+    if (receivedItems) {
       const updatedAt = [...state.sourceUpdates.values()]
         .map((source) => source.fetchedAt).filter(Boolean).sort().pop();
       state.lastUpdated = updatedAt || finished.updatedAt || state.lastUpdated;
@@ -91,20 +111,19 @@ export async function loadFeed() {
       feedRequest = null;
       onFeedStateChange?.("settled");
       if (summaryState.waiting) void startSummaryFetch();
-      else refreshSummary();
+      else if (summaryState.partial && !summaryState.loading) refreshSummary();
     }
   }
 }
-export async function translateVisible(sourceKey, items) {
-  if (!items.length) return;
 
+export async function translateVisible(sourceKey, items, includeSummary) {
   const requested = new Map(items.map((item) => [item.id, item]));
   const payload = {
     source: sourceKey,
     items: items.map((item) => ({
       id: item.id,
-      title: item.titleOriginal || item.title || "",
-      summary: item.summaryOriginal || item.summary || "",
+      title: item.titleOriginal ? "" : item.title || "",
+      summary: includeSummary && !item.summaryOriginal ? item.summary || "" : "",
     })),
   };
 
@@ -113,11 +132,19 @@ export async function translateVisible(sourceKey, items) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout?.(50000),
     });
-    if (!response.ok) return;
+    if (!response.ok) return response;
 
     await streamNdjson(response, (event) => {
-      if (event.type === "done" || event.type === "error") return false;
+      if (event.type === "done") {
+        const missing = new Set(event.missing || []);
+        for (const item of items) {
+          if (!missing.has(item.id)) item._translated = true;
+        }
+        return false;
+      }
+      if (event.type === "error") return false;
       if (event.type !== "translate") return;
       const item = requested.get(event.itemId);
       const field = event.field;
@@ -128,7 +155,7 @@ export async function translateVisible(sourceKey, items) {
       onFeedStateChange?.("translate", { item, field });
     });
   } catch {
-    // Keep the source text when translation is unavailable.
+    // The queue retries incomplete items while their cards remain visible.
   }
 }
 
@@ -137,6 +164,8 @@ export const summaryState = {
   draft: "",
   loading: false,
   waiting: false,
+  partial: false,
+  snapshotCount: 0,
   error: "",
   sources: {},
   meta: null,
@@ -154,13 +183,20 @@ function resetSummary() {
   summaryRequest?.abort();
   summaryRequest = null;
   Object.assign(summaryState, {
-    text: null, draft: "", loading: false, error: "", sources: {}, meta: null,
+    text: null, draft: "", loading: false, error: "", sources: {}, meta: null, partial: false, snapshotCount: 0,
   });
+}
+
+export function moreBriefingItems() {
+  return summaryState.partial && briefingItems().length > summaryState.snapshotCount;
 }
 
 export async function startSummaryFetch({ refresh = false } = {}) {
   if (summaryState.loading) return;
-  if (state.loading) {
+  // Freeze a snapshot only on request. A slow unrelated source must not
+  // delay the brief or discard already received articles on a stream error.
+  const summarySnapshot = briefingItems();
+  if (!summarySnapshot.length && state.loading && [...briefingSources].some((key) => state.pendingSources.has(key))) {
     summaryState.waiting = true;
     refreshSummary();
     return;
@@ -177,6 +213,8 @@ export async function startSummaryFetch({ refresh = false } = {}) {
   }
 
   const request = new AbortController();
+  summaryState.partial = [...briefingSources].some((key) => state.pendingSources.has(key) || state.sourceErrors.has(key));
+  summaryState.snapshotCount = summarySnapshot.length;
   summaryRequest = request;
   summaryState.loading = true;
   refreshSummary();

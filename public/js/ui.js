@@ -2,14 +2,14 @@
 // ui.js — DOM rendering, keyboard navigation, modals & interaction
 // =========================================================================
 
-import { $, $$, toText, formatRelativeTime, isLiveTitle, escapeHtml, httpUrl } from './utils.js';
+import { $, $$, toText, formatRelativeTime, isLiveTitle, escapeHtml, httpUrl, RequestBudget } from './utils.js';
 import {
   state, SOURCES, SOURCE_GROUPS,
   activeGroupSources, setActiveGroup,
   findItemById, markRead, sourceMeta,
   groupColumns, sourceColumn,
   shouldTranslateSource,
-  groupScrollState, READING_SIZE_KEY,
+  groupScrollState, saveSetting, THEME_STORAGE_KEY, READING_SIZE_KEY,
 } from './core.js';
 
 import {
@@ -17,6 +17,7 @@ import {
   setFeedStateHandler,
   summaryState,
   startSummaryFetch,
+  moreBriefingItems,
   setSummaryRefreshHandler,
   translateVisible,
 } from './api.js';
@@ -37,7 +38,7 @@ function cacheElements() {
   els = {
     categoryTabs:  $("#categoryTabs"),
     feed:           $("#feed"),
-    theme:          $("#themeButton"),
+    settings:       $("#readerSettings"),
     readerButton:   $("#readerButton"),
     template:       $("#articleTemplate"),
     summaryButton:  $("#summaryButton"),
@@ -60,14 +61,6 @@ function cacheElements() {
 // Shared SVG icons (size in px)
 // =========================================================================
 
-function sunIcon(size = 20) {
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>`;
-}
-
-function moonIcon(size = 20) {
-  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>`;
-}
-
 function closeIcon(size = 18) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>`;
 }
@@ -76,51 +69,54 @@ function closeIcon(size = 18) {
 // Theme
 // =========================================================================
 
-export function setTheme(theme) {
-  const next = theme === "dark" ? "dark" : "light";
-  state.theme = next;
-  localStorage.setItem("themeMode", state.theme);
-  document.body.classList.toggle("theme-dark", state.theme === "dark");
-  $('meta[name="theme-color"]').content = state.theme === "dark" ? "#050911" : "#eef2ff";
-  syncThemeButton(els.theme);
-}
-
-/** Update a theme toggle button's icon/label to reflect the current theme. */
-function syncThemeButton(btn) {
-  if (!btn) return;
-  // Swap SVG icon: sun for dark mode (click to light), moon for light mode (click to dark)
-  const isDark = state.theme === "dark";
-  const label = isDark ? "切换日间模式" : "切换夜间模式";
-  btn.setAttribute("aria-label", label);
-  btn.title = label;
-  btn.innerHTML = isDark ? sunIcon() : moonIcon();
-  btn.setAttribute("aria-pressed", String(isDark));
-}
-
-// ---- Reading size (Aa) --------------------------------------------------
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const READING_SIZES = ["standard", "large", "xlarge"];
-const READING_LABELS = { standard: "标准", large: "大", xlarge: "特大" };
+
+function applyTheme() {
+  const dark = state.themeMode === "dark" || (state.themeMode === "system" && systemDark.matches);
+  document.body.classList.toggle("theme-dark", dark);
+  document.documentElement.style.colorScheme = dark ? "dark" : "light";
+  $('meta[name="theme-color"]').content = dark ? "#050911" : "#eef2ff";
+  els.settings.querySelector('input[name="theme"][value="' + state.themeMode + '"]').checked = true;
+}
+
+function setTheme(mode) {
+  state.themeMode = mode;
+  saveSetting(THEME_STORAGE_KEY, mode);
+  applyTheme();
+}
 
 function applyReadingSize() {
-  const size = READING_SIZES.includes(state.readingSize) ? state.readingSize : "standard";
+  if (!READING_SIZES.includes(state.readingSize)) state.readingSize = "standard";
+  document.body.classList.toggle("reading-large", state.readingSize === "large");
+  document.body.classList.toggle("reading-xlarge", state.readingSize === "xlarge");
+  els.settings.querySelector('input[name="size"][value="' + state.readingSize + '"]').checked = true;
+}
+
+function setReadingSize(size) {
   state.readingSize = size;
-  document.body.classList.toggle("reading-large", size === "large");
-  document.body.classList.toggle("reading-xlarge", size === "xlarge");
-  const btn = els.readerButton;
-  if (btn) {
-    const label = `调整正文字号（当前：${READING_LABELS[size]}）`;
-    btn.setAttribute("aria-label", label);
-    btn.title = `${label} · 快捷键 A`;
-    btn.setAttribute("aria-pressed", String(size !== "standard"));
-  }
+  saveSetting(READING_SIZE_KEY, size);
+  applyReadingSize();
+  for (const story of cardNodes.values()) recheckExpandToggle(story);
 }
 
 function cycleReadingSize() {
   const idx = READING_SIZES.indexOf(state.readingSize);
-  state.readingSize = READING_SIZES[(idx + 1) % READING_SIZES.length];
-  localStorage.setItem(READING_SIZE_KEY, state.readingSize);
-  applyReadingSize();
-  for (const story of cardNodes.values()) recheckExpandToggle(story);
+  setReadingSize(READING_SIZES[(idx + 1) % READING_SIZES.length]);
+}
+
+function bindReadingSettings() {
+  systemDark.addEventListener("change", () => {
+    if (state.themeMode === "system") applyTheme();
+  });
+  els.readerButton.addEventListener("click", () => els.settings.showModal());
+  els.settings.addEventListener("click", (e) => {
+    if (e.target === els.settings) els.settings.close();
+  });
+  els.settings.addEventListener("change", ({ target }) => {
+    if (target.name === "theme") setTheme(target.value);
+    if (target.name === "size") setReadingSize(target.value);
+  });
 }
 
 // =========================================================================
@@ -335,7 +331,7 @@ function whenCardVisible(node, callback) {
 }
 
 /** Show the bitmap once its card enters the viewport. */
-function setupImageReveal(node, media, img, onReveal) {
+function setupImageReveal(node, media, img) {
   media.classList.add("is-loading");
   img.classList.remove("is-loaded");
 
@@ -345,7 +341,6 @@ function setupImageReveal(node, media, img, onReveal) {
       img.classList.add("is-loaded");
       media.classList.remove("is-loading");
       node.classList.add("image-ready");
-      onReveal?.();
     });
   };
 
@@ -462,7 +457,7 @@ function renderArticle(item) {
   if (!hasImage && state.withImages && articleUrl && new URL(articleUrl).hostname !== "news.google.com") {
     scheduleLazyImage(node, articleUrl);
   }
-  if (!item._translateRequested && shouldTranslateSource(sourceKey)) {
+  if (!item._translated && shouldTranslateSource(sourceKey)) {
     ensureTranslationObserver();
     translationObserver.observe(node);
   }
@@ -669,9 +664,10 @@ function buildSourceFeatures(node, item, sourceKey, links) {
 const LAZY_IMAGE_CACHE_MAX = 200;
 const lazyImageCache = new Map();
 const pendingPreviews = new Map();
-// Article URLs whose image has already played its entrance this session, so
-// re-rendering a card (group switch, reflow) doesn't replay the grow animation.
-const revealedLazyImages = new Set();
+const previewQueue = new Map(); // connected card -> article URL
+const previewBudget = new RequestBudget();
+const PREVIEW_CONCURRENCY = 4;
+let previewTimer = null;
 
 function lazyImageCacheGet(key) {
   if (!lazyImageCache.has(key)) return undefined;
@@ -688,111 +684,97 @@ function lazyImageCacheSet(key, value) {
   while (lazyImageCache.size > LAZY_IMAGE_CACHE_MAX) {
     const oldest = lazyImageCache.keys().next().value;
     lazyImageCache.delete(oldest);
-    revealedLazyImages.delete(oldest);
   }
 }
 
 // IntersectionObserver: loads og:image when a card nears the viewport
 let lazyImageObserver = null;
 
-function ensureLazyImageObserver() {
-  if (lazyImageObserver) return;
-  lazyImageObserver = new IntersectionObserver((entries) => {
-    entries.forEach((entry) => {
-      if (!entry.isIntersecting) return;
-      const node = entry.target;
-      lazyImageObserver.unobserve(node);
-      const url = node.dataset.lazyImageUrl;
-      if (!url || !node.isConnected) return;
-      loadLazyImage(node, url);
-    });
-  }, { rootMargin: "240px 0px" });
-}
-
 function scheduleLazyImage(node, articleUrl) {
-  if (!articleUrl) return;
   const cached = lazyImageCacheGet(articleUrl);
   if (cached === null) return;
   node.dataset.lazyImageUrl = articleUrl;
-  if (cached && revealedLazyImages.has(articleUrl)) {
-    applyLazyImage(node, cached);
-    return;
-  }
-  ensureLazyImageObserver();
+  if (cached) { applyLazyImage(node, cached); return; }
+  lazyImageObserver ??= new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting && target.isConnected) previewQueue.set(target, target.dataset.lazyImageUrl);
+      else previewQueue.delete(target);
+    }
+    pumpPreviews();
+  }, { rootMargin: "240px 0px" });
   lazyImageObserver.observe(node);
 }
 
-async function fetchPreviewImage(articleUrl) {
-  try {
-    const resp = await fetch(`/api/preview-image?url=${encodeURIComponent(articleUrl)}`);
-    if (!resp.ok) return;
-    const data = await resp.json();
-    const img = httpUrl(data.image);
-    lazyImageCacheSet(articleUrl, img || null);
-    return img;
-  } catch {
-    // Allow another attempt when the card is next rendered.
-  } finally {
-    pendingPreviews.delete(articleUrl);
+function pumpPreviews() {
+  clearTimeout(previewTimer);
+  for (const [node, url] of previewQueue) {
+    if (!node.isConnected) { previewQueue.delete(node); continue; }
+    let request = pendingPreviews.get(url);
+    const cached = lazyImageCacheGet(url);
+    if (cached === undefined && !request) {
+      if (pendingPreviews.size >= PREVIEW_CONCURRENCY) continue;
+      const delay = previewBudget.delay();
+      if (delay) {
+        previewTimer = setTimeout(pumpPreviews, delay);
+        break;
+      }
+      previewBudget.record();
+      request = fetchPreviewImage(url).finally(() => {
+        pendingPreviews.delete(url);
+        pumpPreviews();
+      });
+      pendingPreviews.set(url, request);
+    }
+    lazyImageObserver.unobserve(node);
+    previewQueue.delete(node);
+    if (cached) applyLazyImage(node, cached);
+    else request?.then((img) => {
+      if (!node.isConnected) return;
+      if (img) applyLazyImage(node, img);
+      else if (img === undefined && !node.dataset.previewRetried) {
+        node.dataset.previewRetried = "1";
+        lazyImageObserver.observe(node);
+      }
+    });
   }
 }
 
-async function loadLazyImage(node, articleUrl) {
-  const cached = lazyImageCacheGet(articleUrl);
-  if (cached !== undefined) {
-    if (cached) applyLazyImage(node, cached);
-    return;
+async function fetchPreviewImage(url) {
+  try {
+    const resp = await fetch("/api/preview-image?url=" + encodeURIComponent(url), {
+      signal: AbortSignal.timeout?.(15000),
+    });
+    if (resp.status === 429) previewBudget.pause(resp);
+    if (!resp.ok) return resp.status === 429 ? undefined : null;
+    const img = httpUrl((await resp.json()).image) || null;
+    lazyImageCacheSet(url, img);
+    return img;
+  } catch {
+    return null;
   }
-  if (!pendingPreviews.has(articleUrl)) pendingPreviews.set(articleUrl, fetchPreviewImage(articleUrl));
-  const img = await pendingPreviews.get(articleUrl);
-  if (img && node.isConnected) applyLazyImage(node, img);
 }
 
 function applyLazyImage(node, imageUrl) {
-  const revealKey = node.dataset.lazyImageUrl || imageUrl;
-  let media = node.querySelector(".media");
-  const entering = !media && !revealedLazyImages.has(revealKey);
-  if (!media) {
-    media = document.createElement("a");
-    media.className = "media";
-    media.target = "_blank";
-    media.rel = "noreferrer";
-    media.tabIndex = -1;
-    const titleLink = node.querySelector(".title[href]");
-    if (titleLink) media.href = titleLink.href;
-    media.setAttribute("aria-label", titleLink?.textContent || "打开文章");
-    media.addEventListener("click", () => {
-      const item = findItemById(node.dataset.itemId);
-      if (item) tryMarkRead(item, node);
-    });
-    node.insertBefore(media, node.firstChild);
-  }
-
-  let img = media.querySelector("img");
-  if (!img) {
-    img = document.createElement("img");
-    // The card observer already gated a new preview. Native lazy loading
-    // cannot see inside its zero-height slot on WebKit.
-    img.loading = entering ? "eager" : "lazy";
-    img.decoding = "async";
-    img.alt = "";
-    media.appendChild(img);
-  }
   const item = findItemById(node.dataset.itemId);
-  img.alt = item ? toText(item.title || "") : "";
-  node.classList.add("has-image");
+  if (!item || node.querySelector(".media")) return;
+  const media = document.createElement("a");
+  media.className = "media preview";
+  media.target = "_blank";
+  media.rel = "noreferrer";
+  media.tabIndex = -1;
+  media.href = node.dataset.lazyImageUrl;
+  media.setAttribute("aria-label", item.title || "打开文章");
+  media.addEventListener("click", () => tryMarkRead(item, node));
 
-  if (entering) media.classList.add("preview", "is-entering");
-
+  const img = document.createElement("img");
+  img.loading = "lazy";
+  img.decoding = "async";
+  img.alt = toText(item.title || "");
+  media.appendChild(img);
+  node.insertBefore(media, node.firstChild);
   img.src = imageUrl;
-  setupImageReveal(node, media, img, () => {
-    revealedLazyImages.add(revealKey);
-    media.classList.remove("is-entering");
-  });
-  img.onerror = () => {
-    media.remove();
-    node.classList.remove("has-image");
-  };
+  setupImageReveal(node, media, img);
+  img.onerror = () => media.remove();
 }
 
 // =========================================================================
@@ -800,45 +782,78 @@ function applyLazyImage(node, imageUrl) {
 // =========================================================================
 
 let translationObserver = null;
-const translationQueue = new Map(); // sourceKey -> item[]
-let translationFlushId = null;
+const translationBudget = new RequestBudget();
+const translationBatches = new Map();
+let translationRetries = new WeakMap();
+let translationTimer = null;
+const TRANSLATION_WINDOW = 500;
 
 function ensureTranslationObserver() {
   if (translationObserver) return;
   translationObserver = new IntersectionObserver((entries) => {
-    entries.forEach((entry) => {
-      if (!entry.isIntersecting) return;
-      const node = entry.target;
-      translationObserver.unobserve(node);
-      enqueueTranslation(node);
-    });
+    for (const { target, isIntersecting } of entries) {
+      if (!target.isConnected) continue;
+      const item = findItemById(target.dataset.itemId);
+      if (!item || item._translated) continue;
+      let batch = translationBatches.get(item.source);
+      if (!batch) {
+        batch = { items: new Set(), first: true, loading: false, due: 0 };
+        translationBatches.set(item.source, batch);
+      }
+      if (!isIntersecting) {
+        batch.items.delete(item);
+        continue;
+      }
+      // The first screen goes out immediately. During scroll keep a fixed
+      // window so a continuous stream of cards cannot postpone it forever.
+      if (!batch.items.size || !batch.due) batch.due = Date.now() + (batch.first ? 0 : TRANSLATION_WINDOW);
+      batch.items.add(item);
+    }
+    flushTranslationQueue();
   }, { rootMargin: "200px" });
 }
 
-function enqueueTranslation(node) {
-  if (!node.isConnected) return;
-  const item = findItemById(node.dataset.itemId);
-  if (!item || item._translateRequested) return;
-  if (!shouldTranslateSource(item.source)) return;
-
-  item._translateRequested = true;
-
-  if (!translationQueue.has(item.source)) {
-    translationQueue.set(item.source, []);
+function flushTranslationQueue() {
+  clearTimeout(translationTimer);
+  let next = Infinity;
+  const now = Date.now();
+  for (const [source, batch] of translationBatches) {
+    if (batch.loading || !batch.items.size) continue;
+    const due = Math.max(batch.due, now + translationBudget.delay());
+    const items = [];
+    for (const item of batch.items) {
+      const ready = Math.max(due, translationRetries.get(item)?.after || 0);
+      if (ready > now) next = Math.min(next, ready);
+      else items.push(item);
+    }
+    if (items.length) void sendTranslationBatch(source, batch, items);
   }
-  translationQueue.get(item.source).push(item);
-
-  if (translationFlushId === null) {
-    translationFlushId = requestAnimationFrame(flushTranslationQueue);
-  }
+  if (Number.isFinite(next)) translationTimer = setTimeout(flushTranslationQueue, Math.max(0, next - now));
 }
 
-function flushTranslationQueue() {
-  translationFlushId = null;
-  for (const [sourceKey, items] of translationQueue) {
-    translationQueue.delete(sourceKey);
-    translateVisible(sourceKey, items.filter((item) => findItemById(item.id) === item));
+async function sendTranslationBatch(source, batch, items) {
+  batch.loading = true;
+  batch.first = false;
+  batch.due = 0;
+  translationBudget.record();
+  const failure = await translateVisible(source, items, !SUMMARY_HIDDEN_SOURCES.has(source));
+  if (failure?.status === 429) translationBudget.pause(failure);
+  for (const item of items) {
+    if (findItemById(item.id) !== item) continue;
+    if (item._translated) {
+      batch.items.delete(item);
+      const node = cardNodes.get(item.id);
+      if (node) translationObserver.unobserve(node);
+      continue;
+    }
+    const tries = (translationRetries.get(item)?.tries || 0) + 1;
+    const retryable = !failure || failure.status >= 500 || failure.status === 429;
+    translationRetries.set(item, {
+      tries, after: retryable && tries <= 2 ? Date.now() + 1000 * 2 ** (tries - 1) : Infinity,
+    });
   }
+  batch.loading = false;
+  flushTranslationQueue();
 }
 
 // =========================================================================
@@ -949,6 +964,7 @@ function buildColumnElement(meta) {
   list.setAttribute("aria-label", meta.label + "文章");
   columnEl.append(buildColumnHead(meta), list);
   updateColumnStatus(columnEl);
+  columnResizeObserver?.observe(list);
   list.append(renderColumnBody(meta));
   return columnEl;
 }
@@ -970,9 +986,14 @@ function updateColumnStatus(column) {
 
 function renderColumns() {
   lazyImageObserver?.disconnect();
+  previewQueue.clear();
+  clearTimeout(previewTimer);
   cardRevealObserver?.disconnect();
   expandObserver?.disconnect();
+  columnResizeObserver?.disconnect();
   translationObserver?.disconnect();
+  for (const batch of translationBatches.values()) batch.items.clear();
+  clearTimeout(translationTimer);
   pendingExpandMeasures.clear();
   cardNodes.clear();
   els.feed.replaceChildren(...groupColumns().map(buildColumnElement));
@@ -1013,9 +1034,11 @@ function updateColumn(col, changed = true) {
 
   const list = column.querySelector(".column-list");
   const focused = list.contains(document.activeElement) ? document.activeElement.closest(".story") : null;
+  translationBatches.get(col.source)?.items.clear();
   const cards = cardsIn(column);
   for (const card of cards) {
     lazyImageObserver?.unobserve(card);
+    previewQueue.delete(card);
     cardRevealObserver?.unobserve(card);
     expandObserver?.unobserve(card);
     translationObserver?.unobserve(card);
@@ -1043,6 +1066,18 @@ function updateColumn(col, changed = true) {
 let expandObserver = null;
 let expandTimer = null;
 const pendingExpandMeasures = new Set();
+const columnWidths = new WeakMap();
+const columnResizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver((entries) => {
+  for (const { target, contentRect } of entries) {
+    const previous = columnWidths.get(target);
+    columnWidths.set(target, contentRect.width);
+    if (!contentRect.width || previous === undefined || previous === contentRect.width) continue;
+    // Re-arm visibility checks, leaving layout reads to the batched queue.
+    for (const story of target.querySelectorAll(".story:not([data-no-expand])")) {
+      recheckExpandToggle(story);
+    }
+  }
+});
 
 // Reading scrollHeight forces layout. Doing that as each card scrolls into
 // view turns smooth scrolling into a slideshow, so measurements wait until
@@ -1107,6 +1142,7 @@ function updateExpandToggle(story, clipped) {
     const expanded = story.classList.toggle("expanded");
     btn.textContent = expanded ? "收起" : "展开";
     btn.setAttribute("aria-expanded", String(expanded));
+    if (!expanded) recheckExpandToggle(story);
   });
 
   // Zhihu: expand in card-stats row
@@ -1239,7 +1275,7 @@ function trapFocus(e) {
   if (!f.length) return;
   const first = f[0];
   const last  = f[f.length - 1];
-  if (e.shiftKey && (document.activeElement === first || document.activeElement === overlay)) {
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === overlay || !f.includes(document.activeElement))) {
     e.preventDefault();
     last.focus();
   } else if (!e.shiftKey && document.activeElement === last) {
@@ -1250,7 +1286,7 @@ function trapFocus(e) {
 
 function mountOverlay(overlay) {
   const background = [...document.querySelectorAll(
-    "body > header, body > main, body > .category-tabs, body > .summary-fab, .search-bar"
+    "body > main, body > nav, body > button, .skip-link, .search-bar"
   )].filter((element) => !element.inert);
   focusStack.push({ previous: document.activeElement, background });
   background.forEach((element) => { element.inert = true; });
@@ -1265,8 +1301,6 @@ function unmountOverlay(overlay) {
   previous?.focus({ preventScroll: true });
 }
 
-let summaryPreviousFocus = null;
-
 function dismissSummaryModal() {
   const modal = summaryState.modal;
   if (!modal || modal.dataset.closing) return;
@@ -1277,17 +1311,9 @@ function dismissSummaryModal() {
   updateSummaryButton();
 
   const card = modal.querySelector(".summary-card");
-  const previous = summaryPreviousFocus;
-  summaryPreviousFocus = null;
-  let finished = false;
-  const finish = () => {
-    if (finished) return;
-    finished = true;
-    modal.remove();
-    if (!modal.dataset.skipFocus && previous && previous.isConnected) {
-      previous.focus({ preventScroll: true });
-    }
-  };
+  modal.inert = true;
+  unmountOverlay(modal);
+  const finish = () => modal.remove();
 
   // Respect reduced-motion: close immediately when animations are disabled.
   if (!card || prefersReducedMotion()) {
@@ -1304,8 +1330,7 @@ function dismissSummaryModal() {
 
 /** Format the summary metadata line: generation time + coverage. */
 function buildSummaryMeta() {
-  const meta = summaryState.meta;
-  if (!meta) return "";
+  const meta = summaryState.meta || {};
 
   const parts = [];
   if (meta.generatedAt) {
@@ -1317,6 +1342,7 @@ function buildSummaryMeta() {
   }
   if (meta.itemCount) parts.push(`基于 ${meta.itemCount} 条新闻`);
   if (meta.sourceCount) parts.push(`${meta.sourceCount} 个来源`);
+  if (summaryState.partial) parts.push("仅含当时可用的来源");
 
   if (!parts.length) return "";
   return `<div class="summary-meta">${parts
@@ -1330,7 +1356,7 @@ function buildSummaryBody() {
   }
   if (summaryState.loading || summaryState.waiting) {
     const meta = summaryState.meta;
-    const status = summaryState.waiting ? "新闻正在更新，结束后开始生成简报。"
+    const status = summaryState.waiting ? "正在等候首批可用于简报的新闻…"
       : meta ? "正在汇总 " + meta.itemCount + " 条新闻 · " + meta.sourceCount + " 个来源"
         : "正在生成简报…";
     const hint = `<p class="summary-meta">${escapeHtml(status)}</p>`;
@@ -1347,7 +1373,9 @@ function buildSummaryBody() {
   }
   if (summaryState.text) {
     const html = renderSummarySections(summaryState.text);
-    return `${buildSummaryMeta()}<div class="summary-text">${html}</div>
+    const update = moreBriefingItems()
+      ? '<button type="button" class="text-button update-brief">有新内容，更新简报</button>' : "";
+    return `${buildSummaryMeta()}${update}<div class="summary-text">${html}</div>
       <div class="summary-note">由 DeepSeek 生成，内容可能有误，请以原文为准。</div>`;
   }
   return '<div class="summary-text">当前没有可总结的内容。</div>';
@@ -1444,17 +1472,15 @@ function refreshModalBody() {
 function buildSummaryModal() {
   if (summaryState.modal) return;
   document.querySelectorAll(".summary-overlay.is-closing").forEach((el) => {
-    el.dataset.skipFocus = "1";
     el.remove();
   });
 
   const modal = document.createElement("div");
   modal.className = "summary-overlay";
   modal.setAttribute("role", "dialog");
-  modal.setAttribute("aria-modal", "false");
+  modal.setAttribute("aria-modal", "true");
   modal.setAttribute("aria-labelledby", "summary-title");
   summaryState.modal = modal;
-  summaryPreviousFocus = document.activeElement;
 
   modal.innerHTML = `
     <div class="summary-card" id="summary-panel" tabindex="-1">
@@ -1466,8 +1492,10 @@ function buildSummaryModal() {
 
   modal.addEventListener("click", (e) => {
     if (e.target === modal) dismissSummaryModal();
+    else if (e.target.closest(".update-brief")) void startSummaryFetch();
   });
   document.body.appendChild(modal);
+  mountOverlay(modal);
   modal.querySelector(".summary-card")?.focus({ preventScroll: true });
   updateSummaryButton();
   refreshModalBody();
@@ -1583,10 +1611,14 @@ function selectCard(node, { scroll = true } = {}) {
   if (!node) { clearSelection(); return; }
   vim.selectedId = node.dataset.itemId || null;
   paintSelection(node);
+  const list = node.closest(".column-list");
+  if (document.activeElement?.closest("button, a[href]")) list.focus({ preventScroll: true });
   if (!scroll) return;
   const rect = node.getBoundingClientRect();
-  const listBounds = node.closest(".column-list").getBoundingClientRect();
-  const offscreen = rect.top < listBounds.top || rect.bottom > listBounds.bottom
+  const listBounds = list.getBoundingClientRect();
+  // scroll-padding affects scrollIntoView, not this visibility check.
+  const visibleBottom = Math.min(listBounds.bottom, els.categoryTabs.getBoundingClientRect().top - 6);
+  const offscreen = rect.top < listBounds.top || rect.bottom > visibleBottom
     || !columnInView(node.closest(".column"));
   if (offscreen) node.scrollIntoView({ block: "center", inline: "nearest", behavior: scrollBehavior() });
 }
@@ -1721,7 +1753,7 @@ function toggleHelp() {
 }
 
 function handleVimKey(e) {
-  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (els.settings.open || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key;
   const help = document.querySelector(".kbd-help");
 
@@ -1737,11 +1769,13 @@ function handleVimKey(e) {
     if (k === "?") toggleHelp();
     return;
   }
+  if (summaryState.modal) {
+    if (k === "s" && !e.repeat) { e.preventDefault(); dismissSummaryModal(); }
+    return;
+  }
   if (isTypingTarget(e.target)) return;
   const selectedCard = $(".story.selected:not(.hidden-by-search)");
-  // Keep Enter's native behaviour on focused controls only when no card is
-  // selected; otherwise Enter always opens the selected article.
-  if (k === "Enter" && e.target.closest("button, a[href]") && !selectedCard) return;
+  if ((k === "Enter" || k === " ") && e.target.closest("button, a[href]")) return;
 
   // "/" focuses search (unless already typing in search)
   if (k === "/" && e.target !== els.searchInput) {
@@ -1800,8 +1834,8 @@ function handleVimKey(e) {
       }
       break;
     case "r": e.preventDefault(); if (!e.repeat) loadFeed(); break;
-    case "s": e.preventDefault(); onSummaryClick(); break;
-    case "t": e.preventDefault(); setTheme(state.theme === "dark" ? "light" : "dark"); break;
+    case "s": e.preventDefault(); if (!e.repeat) onSummaryClick(); break;
+    case "t": e.preventDefault(); setTheme(document.body.classList.contains("theme-dark") ? "light" : "dark"); break;
     case "a": e.preventDefault(); cycleReadingSize(); break;
     case "1": e.preventDefault(); if (state.activeGroup !== "hot") switchGroupWithState("hot"); break;
     case "2": e.preventDefault(); if (state.activeGroup !== "general") switchGroupWithState("general"); break;
@@ -1819,6 +1853,7 @@ function setupApiBridge() {
   setFeedStateHandler((action, payload) => {
     switch (action) {
       case "loading":
+        translationRetries = new WeakMap();
         if (!els.feed.childElementCount) {
           render();
         } else {
@@ -1840,6 +1875,7 @@ function setupApiBridge() {
       }
       case "translate": scheduleTranslationUpdate(payload.item, payload.field); break;
       case "settled":
+        flushTranslationQueue();
         for (const column of groupColumns()) {
           if (!column.items.length || state.sourceErrors.has(column.source)) {
             updateColumn(column, !column.items.length);
@@ -1866,12 +1902,8 @@ function setupApiBridge() {
 // =========================================================================
 
 function bindEvents() {
-  // Theme (topbar button is optional; keyboard T and the summary modal still work)
-  els.theme?.addEventListener("click", () =>
-    setTheme(state.theme === "dark" ? "light" : "dark"));
+  bindReadingSettings();
 
-  // Reading size
-  els.readerButton?.addEventListener("click", cycleReadingSize);
   // AI Summary button
   els.summaryButton.addEventListener("click", onSummaryClick);
   els.retryFeed.addEventListener("click", () => loadFeed());
@@ -1925,7 +1957,7 @@ export function init() {
   cacheElements();
   setupApiBridge();
   bindEvents();
-  setTheme(state.theme);
+  applyTheme();
   applyReadingSize();
   startLastUpdatedTimer();
   loadFeed();
