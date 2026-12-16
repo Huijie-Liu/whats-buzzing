@@ -256,17 +256,14 @@ class FrontendTests(unittest.TestCase):
         page.wait_for_selector(".story-hn", state="attached", timeout=5000)
         page.emulate_media(color_scheme="light")
         page.wait_for_selector("body:not(.theme-dark)", state="attached")
-        page.locator("#readerButton").click()
-        page.locator('input[value="dark"]').check()
-        page.locator('input[value="xlarge"]').check()
-        page.keyboard.press("Escape")
-        self.assertFalse(page.locator("#readerSettings").is_visible())
+        self.assertEqual(page.locator("#readerButton").count(), 0)
+        self.assertEqual(page.locator("#readerSettings").count(), 0)
+        page.keyboard.press("t")
+        page.keyboard.press("a")
+        self.assertTrue(page.locator("body.theme-dark.reading-large").count())
         page.reload()
         page.wait_for_selector(".story-hn", state="attached", timeout=5000)
-        self.assertEqual(page.locator("body.theme-dark.reading-xlarge").count(), 1)
-        page.locator("#readerButton").click()
-        page.locator('input[value="system"]').check()
-        self.assertEqual(page.locator("body.theme-dark").count(), 0)
+        self.assertEqual(page.locator("body.theme-dark.reading-large").count(), 1)
 
     def test_translation_backoff_refresh_and_dedup(self):
         page = self._page
@@ -599,7 +596,7 @@ class FrontendTests(unittest.TestCase):
         page = self._page
         page.emulate_media(reduced_motion="reduce", contrast="more")
         self._go()
-        for selector in (".story", ".column", "#categoryTabs", "#summaryButton", "#readerButton"):
+        for selector in (".story", ".column", "#categoryTabs", "#summaryButton"):
             blur = page.locator(selector).first.evaluate("el => getComputedStyle(el).backdropFilter")
             self.assertEqual(blur, "none")
         page.keyboard.press("5")
@@ -613,9 +610,6 @@ class FrontendTests(unittest.TestCase):
                 for prop in ("x", "y", "width", "height"):
                     self.assertAlmostEqual(box[prop], target[prop], delta=1)
                 brief = page.locator("#summaryButton").bounding_box()
-                reader = page.locator("#readerButton").bounding_box()
-                first = page.locator(".category-tab").first.bounding_box()
-                self.assertLess(reader["x"] + reader["width"], first["x"])
                 self.assertGreater(brief["x"], target["x"] + target["width"])
                 if width <= 600:
                     self.assertAlmostEqual(brief["y"], target["y"], delta=2)

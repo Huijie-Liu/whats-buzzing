@@ -501,8 +501,8 @@ body.theme-dark .category-glider {
   .category-tabs {
     width: calc(100% - 24px);
     bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-    /* Aa and the brief share the dock without taking part in the drag grid. */
-    padding-inline: 60px;
+    /* The brief button shares the dock without taking part in the drag grid. */
+    padding: 6px 60px 6px 6px;
   }
   .category-tab { height: 50px; }
 }
@@ -1193,7 +1193,7 @@ body.theme-dark .summary-fab svg { color: #ffdf90; fill: #fdaf3d; }
   .summary-fab { background: linear-gradient(150deg, var(--glass-shine), rgba(255, 186, 85, 0.22)); }
 }
 @media (max-width: 369px) {
-  .category-tabs { padding-inline: 50px; width: calc(100% - 16px); max-width: none; }
+  .category-tabs { padding: 6px 50px 6px 4px; width: calc(100% - 16px); max-width: none; }
   .reader-fab, .summary-fab { width: 46px; height: 46px; bottom: calc(21px + env(safe-area-inset-bottom, 0px)); }
   .reader-fab { left: 11px; font-size: 18px; }
   .summary-fab { right: 11px; }
@@ -2093,13 +2093,11 @@ button, .title, .media {
 }
 
 /* ---- Safe-area alignment for notched phones (needs viewport-fit=cover) ---- */
-.reader-fab { left: calc(24px + env(safe-area-inset-left, 0px)); }
 .summary-fab { right: calc(24px + env(safe-area-inset-right, 0px)); }
 .shell {
   width: min(1600px, calc(100% - 40px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
 }
 @media (max-width: 600px) {
-  .reader-fab { left: calc(20px + env(safe-area-inset-left, 0px)); }
   .summary-fab { right: calc(20px + env(safe-area-inset-right, 0px)); }
   .category-tabs {
     width: calc(100% - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
@@ -2110,7 +2108,6 @@ button, .title, .media {
   }
 }
 @media (max-width: 369px) {
-  .reader-fab { left: calc(11px + env(safe-area-inset-left, 0px)); }
   .summary-fab { right: calc(11px + env(safe-area-inset-right, 0px)); }
   .category-tabs {
     width: calc(100% - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
