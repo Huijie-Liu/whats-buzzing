@@ -307,14 +307,22 @@ class FrontendTests(unittest.TestCase):
         page.wait_for_selector(".story-zhihu")
         page.wait_for_timeout(600)
         self.assertEqual(len(held), 4)
-        fourth = page.locator(".story-zhihu .title").nth(3)
-        before = fourth.bounding_box()["y"]
         page.unroute("**/api/preview-image**", hold_preview)
         for route in held:
             route.fulfill(json={"image": f"http://127.0.0.1:{_server_port}/favicon.svg"})
-        page.wait_for_function("document.querySelectorAll('.preview img.is-loaded').length === 4",
+        page.wait_for_function("document.querySelectorAll('.story img.is-loaded').length === 4",
                                timeout=4000)
-        self.assertAlmostEqual(fourth.bounding_box()["y"], before, delta=1)
+        page.wait_for_timeout(450)
+        self.assertEqual(page.locator(".media.preview").count(), 0)
+        for i in range(4):
+            card = page.locator(".story-zhihu").nth(i)
+            story = card.bounding_box()
+            media = card.locator(".media").bounding_box()
+            title = card.locator(".title").bounding_box()
+            self.assertAlmostEqual(media["width"], story["width"] - 2, delta=3)
+            self.assertLess(media["y"], title["y"])
+            self.assertGreaterEqual(title["y"], media["y"] + media["height"] - 1)
+            self.assertAlmostEqual(media["height"] / media["width"], 9 / 16, delta=0.04)
 
     def test_scroll_batches_visible_translations(self):
         page = self._page

@@ -1940,30 +1940,7 @@ body.theme-dark .summary-fab svg { color: #ffdf90; fill: #fdaf3d; }
   to   { background-position: -200% 0; }
 }
 
-/* An unknown preview gets a compact, stable slot. Only feed-supplied
-   photos use the wide 16:9 layout. The copy never moves when a URL resolves. */
-.story[data-lazy-image-url] {
-  grid-template-columns: minmax(0, 1fr) 76px;
-  min-height: 74px;
-  contain-intrinsic-block-size: auto 126px;
-}
-.story[data-lazy-image-url] .story-body {
-  grid-area: 1 / 1;
-  padding-right: 10px;
-}
-.story .media.preview {
-  display: grid;
-  grid-area: 1 / 2;
-  align-self: start;
-  margin-top: 12px;
-  width: 64px;
-  height: 48px;
-  border-radius: 10px;
-}
-.media.preview img { height: 48px; }
-.media.preview.is-loading { background: transparent; }
-
-.media.is-loading:not(.preview) {
+.media.is-loading {
   background: linear-gradient(
     90deg,
     var(--soft) 15%,
@@ -1974,7 +1951,7 @@ body.theme-dark .summary-fab svg { color: #ffdf90; fill: #fdaf3d; }
   animation: skeleton-shimmer 1.5s linear infinite;
 }
 
-.media.is-loading:not(.preview)::after {
+.media.is-loading::after {
   content: "";
   position: absolute;
   left: 50%;

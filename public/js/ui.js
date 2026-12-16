@@ -321,7 +321,7 @@ function whenCardVisible(node, callback) {
 }
 
 /** Show the bitmap once its card enters the viewport. */
-function setupImageReveal(node, media, img) {
+function setupImageReveal(node, media, img, onReveal) {
   media.classList.add("is-loading");
   img.classList.remove("is-loaded");
 
@@ -331,6 +331,7 @@ function setupImageReveal(node, media, img) {
       img.classList.add("is-loaded");
       media.classList.remove("is-loading");
       node.classList.add("image-ready");
+      onReveal?.();
     });
   };
 
@@ -744,11 +745,51 @@ async function fetchPreviewImage(url) {
   }
 }
 
+/** Expand a lazily-added top image from zero height so the copy glides down. */
+function expandPreviewMedia(media) {
+  const clear = () => {
+    media.style.height = "";
+    media.style.opacity = "";
+    media.style.transition = "";
+  };
+  if (prefersReducedMotion()) {
+    clear();
+    return;
+  }
+  const width = media.getBoundingClientRect().width;
+  if (!width) {
+    clear();
+    return;
+  }
+  const target = Math.round(width * 9 / 16);
+  media.style.height = "0px";
+  media.style.opacity = "0";
+  void media.offsetHeight;
+  requestAnimationFrame(() => {
+    media.style.transition =
+      "height 300ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease";
+    media.style.height = `${target}px`;
+    media.style.opacity = "1";
+  });
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    media.removeEventListener("transitionend", onEnd);
+    clear();
+  };
+  const onEnd = (e) => {
+    if (e.propertyName === "height") finish();
+  };
+  media.addEventListener("transitionend", onEnd);
+  setTimeout(finish, 500);
+}
+
 function applyLazyImage(node, imageUrl) {
   const item = findItemById(node.dataset.itemId);
   if (!item || node.querySelector(".media")) return;
   const media = document.createElement("a");
-  media.className = "media preview";
+  media.className = "media";
   media.target = "_blank";
   media.rel = "noreferrer";
   media.tabIndex = -1;
@@ -761,10 +802,16 @@ function applyLazyImage(node, imageUrl) {
   img.decoding = "async";
   img.alt = toText(item.title || "");
   media.appendChild(img);
+  media.style.height = "0px";
+  media.style.opacity = "0";
   node.insertBefore(media, node.firstChild);
+  node.classList.add("has-image");
   img.src = imageUrl;
-  setupImageReveal(node, media, img);
-  img.onerror = () => media.remove();
+  setupImageReveal(node, media, img, () => expandPreviewMedia(media));
+  img.onerror = () => {
+    media.remove();
+    node.classList.remove("has-image");
+  };
 }
 
 // =========================================================================
