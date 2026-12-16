@@ -199,7 +199,7 @@ function setupCategoryDrag() {
     nearest = null;
     if (e.type === "pointerup") {
       suppressClick = true;
-      setTimeout(() => { suppressClick = false; }, 80);
+      setTimeout(() => { suppressClick = false; }, 500);
       if (!bounds) measure();
       const target = tabs[Math.round(tabPosition(e.clientX))].dataset.group;
       if (target !== state.activeGroup) {
@@ -212,13 +212,15 @@ function setupCategoryDrag() {
 
   nav.addEventListener("pointerdown", (e) => {
     if (drag || e.button !== 0 || !e.isPrimary) return;
+    suppressClick = false;
     measure();
     drag = { id: e.pointerId, startX: e.clientX, moving: false };
   });
 
   nav.addEventListener("pointermove", (e) => {
     if (drag && drag.id !== e.pointerId) return;
-    if (drag && !drag.moving && Math.abs(e.clientX - drag.startX) > 4) {
+    const threshold = e.pointerType === "touch" ? 8 : 4;
+    if (drag && !drag.moving && Math.abs(e.clientX - drag.startX) > threshold) {
       drag.moving = true;
       nav.classList.add("is-dragging");
       try { nav.setPointerCapture(e.pointerId); } catch { /* pointer already released */ }
