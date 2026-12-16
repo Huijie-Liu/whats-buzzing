@@ -126,6 +126,23 @@ function positionGlider(index, stretch = 0) {
     `translateX(${index * 100}%) scale(${1 + stretch}, ${1 - stretch * 0.38})`;
 }
 
+function attachGlassSpotlight(el) {
+  if (!el || el.dataset.spotlight) return;
+  el.dataset.spotlight = "1";
+  const move = (e) => {
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty("--gx", `${((e.clientX - rect.left) / rect.width) * 100}%`);
+    el.style.setProperty("--gy", `${((e.clientY - rect.top) / rect.height) * 100}%`);
+  };
+  const clear = () => {
+    el.style.removeProperty("--gx");
+    el.style.removeProperty("--gy");
+  };
+  el.addEventListener("pointermove", move, { passive: true });
+  el.addEventListener("pointerdown", move, { passive: true });
+  el.addEventListener("pointerleave", clear, { passive: true });
+}
+
 function setupCategoryDrag() {
   const nav = els.categoryTabs;
   const tabs = [...nav.querySelectorAll(".category-tab")];
@@ -153,6 +170,15 @@ function setupCategoryDrag() {
     return Math.max(0, Math.min(tabs.length - 1, position));
   }
 
+  // A travelling lens: tabs swell as the selection passes over them.
+  function paintLens(position) {
+    tabs.forEach((tab, i) => {
+      const distance = Math.min(1, Math.abs(position - i));
+      const near = 1 - distance;
+      tab.style.setProperty("--lens", (near * near * (3 - 2 * near)).toFixed(3));
+    });
+  }
+
   // Share one frame between the specular reflection and the sliding lens.
   // Pointer samples only update coordinates, including on high-rate mice.
   function paint() {
@@ -174,6 +200,7 @@ function setupCategoryDrag() {
     }
     // Widen while spanning two tabs and contract as the lens settles.
     const stretch = reduced ? 0 : 0.035 + 0.13 * Math.abs(Math.sin(Math.PI * position));
+    paintLens(position);
     positionGlider(position, stretch);
   }
 
@@ -185,6 +212,7 @@ function setupCategoryDrag() {
     nav.classList.remove("is-dragging");
     nearest?.classList.remove("is-near");
     nearest = null;
+    tabs.forEach((tab) => tab.style.removeProperty("--lens"));
     if (e.type === "pointerup") {
       suppressClick = true;
       setTimeout(() => { suppressClick = false; }, 500);
@@ -1532,6 +1560,7 @@ function buildSummaryModal() {
     else if (e.target.closest(".update-brief")) void startSummaryFetch();
   });
   document.body.appendChild(modal);
+  attachGlassSpotlight(modal.querySelector(".summary-card"));
   mountOverlay(modal);
   modal.querySelector(".summary-card")?.focus({ preventScroll: true });
   updateSummaryButton();
@@ -1992,6 +2021,9 @@ function stopLastUpdatedTimer() {
 
 export function init() {
   cacheElements();
+  attachGlassSpotlight(els.categoryTabs);
+  attachGlassSpotlight(els.searchBar);
+  attachGlassSpotlight(els.summaryButton);
   setupApiBridge();
   bindEvents();
   applyTheme();

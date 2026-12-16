@@ -2093,3 +2093,142 @@ button, .title, .media {
     width: calc(100% - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
   }
 }
+
+/* =========================================================================
+   LIQUID GLASS POLISH — pointer specular, travelling lens, spring dialogs
+   Reference: liquidglass.onemorethink.dev (spring motion, lens magnification)
+   ========================================================================= */
+
+:root {
+  --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --glass-spot: rgba(255, 255, 255, 0.5);
+}
+body.theme-dark {
+  --glass-spot: rgba(190, 224, 255, 0.16);
+}
+
+/* Pointer-driven specular highlight on glass surfaces */
+.category-tabs,
+.search-bar,
+.summary-fab {
+  background:
+    radial-gradient(180px 120px at var(--gx, 50%) var(--gy, 0%), var(--glass-spot), transparent 72%),
+    linear-gradient(170deg, var(--glass-shine), transparent 42%),
+    linear-gradient(0deg, var(--glass-shine), transparent 24%),
+    var(--glass-tint);
+}
+
+.summary-card {
+  background:
+    radial-gradient(440px 280px at var(--gx, 50%) var(--gy, 8%), var(--glass-spot), transparent 72%),
+    linear-gradient(135deg, var(--glass-shine), transparent 48%),
+    color-mix(in srgb, var(--panel) 97%, transparent);
+}
+
+/* Selection as a travelling lens: neighbouring tabs swell as it passes */
+.category-tab.active { --lens: 0.8; }
+.category-icon {
+  transform: translateY(calc(var(--lens, 0) * -1px)) scale(calc(1 + var(--lens, 0) * 0.13));
+  transition: transform 260ms var(--ease-spring);
+  will-change: transform;
+}
+.category-tab.is-near .category-icon {
+  transform: translateY(calc(var(--lens, 0) * -1px)) scale(calc(1 + var(--lens, 0) * 0.13));
+}
+.category-tab-label {
+  display: block;
+  transform: translateY(calc(var(--lens, 0) * -0.4px));
+  transition: transform 260ms var(--ease-spring);
+}
+.category-glider {
+  transition: transform 460ms var(--ease-spring);
+  will-change: transform;
+}
+
+/* Button swell + spring feedback */
+.summary-fab {
+  transition:
+    transform 300ms var(--ease-spring),
+    box-shadow 260ms ease,
+    border-color 260ms ease;
+}
+@media (hover: hover) {
+  .summary-fab:hover {
+    transform: translateY(-3px) scale(1.06);
+    border-color: var(--glass-highlight);
+    box-shadow:
+      inset 0 1px 1px var(--glass-highlight),
+      0 16px 34px rgba(22, 45, 90, 0.24);
+  }
+}
+.summary-fab:active { transform: scale(0.93); }
+
+@media (max-width: 600px) {
+  .summary-fab {
+    background:
+      radial-gradient(90px 80px at var(--gx, 50%) var(--gy, 20%), var(--glass-spot), transparent 72%),
+      linear-gradient(150deg, var(--glass-shine), rgba(255, 186, 85, 0.22));
+  }
+}
+
+/* Desktop refraction: bend the rim of the dock, search and brief button */
+@supports not (-webkit-backdrop-filter: blur(1px)) {
+  @media (hover: hover) and (pointer: fine) and (min-width: 601px) {
+    .search-bar,
+    .summary-fab {
+      backdrop-filter: blur(12px) saturate(1.8) url(#glass-refract);
+    }
+  }
+}
+
+/* Cards lift with a soft spring instead of snapping */
+.story {
+  transition:
+    transform 300ms var(--ease-spring),
+    border-color 240ms ease,
+    box-shadow 240ms ease;
+}
+@media (hover: hover) {
+  .story:not(.read):not(.selected):hover { transform: translateY(-2px); }
+}
+
+/* Dialog: spring launch over a dimming page */
+.summary-overlay {
+  animation: summary-overlay-in 240ms ease both;
+}
+.summary-overlay.is-closing {
+  animation: summary-overlay-out 190ms ease both;
+}
+.summary-card {
+  animation: summary-card-in 420ms var(--ease-spring) both;
+}
+.summary-overlay.is-closing .summary-card {
+  animation: summary-card-out 190ms cubic-bezier(0.4, 0, 0.8, 0.6) both;
+}
+@keyframes summary-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes summary-overlay-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes summary-card-in {
+  0% { opacity: 0; transform: translateY(24px) scale(0.94); }
+  62% { opacity: 1; transform: translateY(-2px) scale(1.006); }
+  82% { transform: translateY(1px) scale(0.999); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes summary-card-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(10px) scale(0.965); }
+}
+
+/* Solid fallbacks stay solid after the new background layers */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .category-tabs, .search-bar, .summary-fab, .summary-card, .kbd-card {
+    background: var(--panel);
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
