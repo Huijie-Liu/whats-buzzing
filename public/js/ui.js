@@ -1432,6 +1432,44 @@ function buildSummaryMeta() {
     .join('<span class="summary-meta-sep" aria-hidden="true">·</span>')}</div>`;
 }
 
+const SUMMARY_SECTIONS = [
+  { name: "今日概览", base: 12, weight: 12, chars: 160 },
+  { name: "世界大事", base: 26, weight: 12, chars: 120 },
+  { name: "中国", base: 39, weight: 12, chars: 120 },
+  { name: "科技", base: 52, weight: 12, chars: 120 },
+  { name: "财经", base: 65, weight: 12, chars: 120 },
+  { name: "深度分析", base: 78, weight: 14, chars: 520 },
+];
+
+/** Estimate briefing progress from the ordered section headings in the stream. */
+function estimateSummaryProgress() {
+  if (summaryState.waiting) return 6;
+  if (!summaryState.loading) return 100;
+  const draft = summaryState.draft || "";
+  if (!draft.trim()) return 8;
+  let last = -1;
+  for (let i = 0; i < SUMMARY_SECTIONS.length; i++) {
+    if (draft.includes("**" + SUMMARY_SECTIONS[i].name + "**")) last = i;
+  }
+  if (last < 0) return Math.min(90, Math.round(8 + draft.length / 18));
+  const section = SUMMARY_SECTIONS[last];
+  const marker = "**" + section.name + "**";
+  const tail = draft.slice(draft.lastIndexOf(marker) + marker.length).length;
+  const frac = Math.min(1, tail / section.chars);
+  const pct = section.base + section.weight * (0.15 + 0.85 * frac);
+  return Math.max(8, Math.min(92, Math.round(pct)));
+}
+
+function summaryProgressMarkup() {
+  const pct = estimateSummaryProgress();
+  return `<div class="summary-progress-row">
+    <div class="summary-progress" role="progressbar" aria-label="AI 简报生成进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
+      <span class="summary-progress-fill" style="width:${pct}%"></span>
+    </div>
+    <span class="summary-progress-pct">${pct}%</span>
+  </div>`;
+}
+
 function buildSummaryBody() {
   if (summaryState.error) {
     return `<p class="summary-text summary-error" role="status">${escapeHtml(summaryState.error)}</p>`;
@@ -1441,11 +1479,12 @@ function buildSummaryBody() {
     const status = summaryState.waiting ? "正在等候首批可用于简报的新闻…"
       : meta ? "正在汇总 " + meta.itemCount + " 条新闻 · " + meta.sourceCount + " 个来源"
         : "正在生成简报…";
+    const progress = summaryProgressMarkup();
     const hint = `<p class="summary-meta">${escapeHtml(status)}</p>`;
     const partial = summaryState.draft;
     return partial
-      ? `${hint}<div class="summary-text streaming">${escapeHtml(partial)}<span class="summary-cursor" aria-hidden="true">|</span></div>`
-      : `${hint}<div class="summary-skeleton" aria-hidden="true">
+      ? `${progress}${hint}<div class="summary-text streaming">${escapeHtml(partial)}<span class="summary-cursor" aria-hidden="true">|</span></div>`
+      : `${progress}${hint}<div class="summary-skeleton" aria-hidden="true">
            <div class="summary-sk-line"></div>
            <div class="summary-sk-line short"></div>
            <div class="summary-sk-line"></div>
@@ -1533,6 +1572,14 @@ function updateSummaryDraft() {
   const modal = summaryState.modal;
   if (!modal) return;
   const body = modal.querySelector(".summary-card-body");
+  const pct = estimateSummaryProgress();
+  const progress = body.querySelector(".summary-progress");
+  const fill = body.querySelector(".summary-progress-fill");
+  const pctEl = body.querySelector(".summary-progress-pct");
+  if (progress) progress.setAttribute("aria-valuenow", String(pct));
+  if (fill) fill.style.width = `${pct}%`;
+  if (pctEl) pctEl.textContent = `${pct}%`;
+
   const textEl = body.querySelector(".summary-text.streaming");
   const textNode = textEl?.firstChild;
   if (!textNode || textNode.nodeType !== Node.TEXT_NODE) {
