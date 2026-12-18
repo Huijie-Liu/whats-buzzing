@@ -330,6 +330,13 @@ function swapText(element, apply) {
 let cardRevealObserver = null;
 
 function whenCardVisible(node, callback) {
+  const rect = node.getBoundingClientRect();
+  const inView = rect.bottom > 0 && rect.top < window.innerHeight
+    && rect.right > 0 && rect.left < window.innerWidth;
+  if (inView) {
+    requestAnimationFrame(callback);
+    return;
+  }
   if (!cardRevealObserver) {
     cardRevealObserver = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
@@ -344,8 +351,18 @@ function whenCardVisible(node, callback) {
       });
     }, { rootMargin: "0px" });
   }
-  node.addEventListener("card-visible", callback, { once: true });
+  let done = false;
+  const reveal = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(fallback);
+    cardRevealObserver?.unobserve(node);
+    callback();
+  };
+  node.addEventListener("card-visible", reveal, { once: true });
   cardRevealObserver.observe(node);
+  // Safety net: never leave a bitmap hidden because an observer missed.
+  const fallback = setTimeout(reveal, 1800);
 }
 
 /** Show the bitmap once its card enters the viewport. */
@@ -826,7 +843,7 @@ function applyLazyImage(node, imageUrl) {
   media.addEventListener("click", () => tryMarkRead(item, node));
 
   const img = document.createElement("img");
-  img.loading = "lazy";
+  img.loading = "eager";
   img.decoding = "async";
   img.alt = toText(item.title || "");
   media.appendChild(img);
