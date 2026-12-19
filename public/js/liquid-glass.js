@@ -22,17 +22,18 @@ const PRESS_SCALE = 1.08;
 const HOVER_SCALE = 1.04;
 const HOVER_GROW = 0.08;
 
+// GlassCard optics, copied from glass-card.tsx (MIT).
 const CARD_OPTICS = {
-  tint: 0.6,
-  blur: 10.25,
-  borderColor: [0, 0, 0],
-  borderAlpha: 0.08,
-  borderWidth: 0.3,
-  outlineColor: [0, 0, 0],
+  tint: 0.85,
+  darkTint: 0.62,
+  blur: 3,
+  frostMix: 1,
+  frostEdge: 1,
+  saturation: 1.5,
+  borderAlpha: 0,
+  borderWidth: 0.95,
   outlineAlpha: 0,
   outlineWidth: 0.1,
-  frostMix: 0.89,
-  frostEdge: 1.15,
 };
 
 const hosts = new Map();
@@ -129,7 +130,8 @@ function attach(host) {
     state.surface = [parentColor[0], parentColor[1], parentColor[2]];
     const themeDark = document.body.classList.contains('theme-dark');
     if (isCard) {
-      state.color = themeDark ? [0, 0, 0] : [1, 1, 1];
+      const darkCard = parseColor('#282828');
+      state.color = themeDark ? [darkCard[0], darkCard[1], darkCard[2]] : [1, 1, 1];
       state.padX = PAD_X;
       state.padTop = PAD_TOP;
       state.padBottom = PAD_BOTTOM;
@@ -237,24 +239,20 @@ function attach(host) {
     };
 
     if (isCard) {
-      const borderColor = themeDark ? [1, 1, 1] : CARD_OPTICS.borderColor;
-      const outline = themeDark && CARD_OPTICS.outlineAlpha > 0
-        ? { color: CARD_OPTICS.outlineColor, alpha: CARD_OPTICS.outlineAlpha, width: CARD_OPTICS.outlineWidth }
-        : undefined;
       return {
         ...common,
         shadow: 0,
         shadowSoftness: 34,
         shadowOffset: 0,
         strength: 0.0001,
-        border: borderColor,
-        borderAlpha: themeDark ? 0.79 : CARD_OPTICS.borderAlpha,
+        border: themeDark ? [1, 1, 1] : [0, 0, 0],
+        borderAlpha: themeDark ? 0.45 : CARD_OPTICS.borderAlpha,
         borderWidth: CARD_OPTICS.borderWidth,
-        outline,
+        outline: themeDark ? { color: [0, 0, 0], alpha: 0.17, width: CARD_OPTICS.outlineWidth } : undefined,
         tune: {
           bendCurve: 12,
           bendDepth: 0.7,
-          saturation: 1.5,
+          saturation: CARD_OPTICS.saturation,
           frostEdge: CARD_OPTICS.frostEdge,
           mirror: 0,
           light: 0,
@@ -267,7 +265,7 @@ function attach(host) {
           dispersion: 0,
           blurCenter: 0.35,
           blurEdge: 2.2,
-          frost: 0.6,
+          frost: themeDark ? CARD_OPTICS.darkTint : CARD_OPTICS.tint,
           blur: CARD_OPTICS.blur,
           blurMix: CARD_OPTICS.frostMix,
           radial: 0.065,

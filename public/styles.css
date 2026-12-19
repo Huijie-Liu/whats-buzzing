@@ -2392,3 +2392,75 @@ body.theme-dark .category-tab-highlight {
   }
 }
 .category-tabs.has-glass-lens .category-tab.active { --lens: 0; }
+
+
+/* =========================================================================
+   AI BRIEF AS GLASSCARD (ported from glass-card.tsx)
+   ========================================================================= */
+.summary-card {
+  border-radius: 28px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.85);
+  -webkit-backdrop-filter: blur(3px) saturate(1.5);
+  backdrop-filter: blur(3px) saturate(1.5);
+  box-shadow:
+    0 16.5px 36px rgba(0, 0, 0, 0.08),
+    0 26.4px 55.9px rgba(0, 0, 0, 0.08);
+}
+body.theme-dark .summary-card {
+  border-color: rgba(255, 255, 255, 0.45);
+  background: rgba(40, 40, 40, 0.62);
+}
+.lg-host.lg-card[data-lg-ready] {
+  box-shadow:
+    0 16.5px 36px rgba(0, 0, 0, 0.08),
+    0 26.4px 55.9px rgba(0, 0, 0, 0.08) !important;
+}
+.summary-card-header {
+  border-bottom-color: rgba(15, 23, 42, 0.07);
+}
+body.theme-dark .summary-card-header {
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+.summary-card-body {
+  padding: 18px clamp(16px, 3vw, 24px) 20px;
+}
+.summary-section {
+  padding: 15px 17px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+body.theme-dark .summary-section {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.055);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.summary-overview {
+  border-color: color-mix(in srgb, #f0a030 28%, rgba(255, 255, 255, 0.7));
+  background: color-mix(in srgb, #f0a030 6%, rgba(255, 255, 255, 0.72));
+}
+body.theme-dark .summary-overview {
+  border-color: color-mix(in srgb, #f0a030 30%, transparent);
+  background: color-mix(in srgb, #f0a030 9%, rgba(255, 255, 255, 0.04));
+}
+.summary-deep {
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-left: 2px solid #f0a030;
+  background: color-mix(in srgb, #f0a030 5%, rgba(255, 255, 255, 0.4));
+}
+body.theme-dark .summary-deep {
+  border-color: rgba(255, 255, 255, 0.07);
+  border-left-color: #f0a030;
+  background: color-mix(in srgb, #f0a030 7%, rgba(255, 255, 255, 0.03));
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .summary-card,
+  body.theme-dark .summary-card {
+    background: var(--panel);
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
