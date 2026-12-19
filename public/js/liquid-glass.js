@@ -24,9 +24,9 @@ const HOVER_GROW = 0.08;
 
 // GlassCard optics, copied from glass-card.tsx (MIT).
 const CARD_OPTICS = {
-  tint: 0.85,
-  darkTint: 0.62,
-  blur: 3,
+  tint: 0.95,
+  darkTint: 0.86,
+  blur: 18,
   frostMix: 1,
   frostEdge: 1,
   saturation: 1.5,
@@ -89,6 +89,7 @@ function attach(host) {
   canvas.style.width = '0';
   canvas.style.height = '0';
   host.classList.add('lg-host', 'lg-' + cfg.kind);
+  host.setAttribute('data-lg-host', '');
   if (getComputedStyle(host).position === 'static') {
     host.style.position = 'relative';
   }
@@ -436,6 +437,7 @@ function detach(host) {
   engine?.remove(entry.view);
   host.querySelector('.lg-canvas')?.remove();
   host.classList.remove('lg-host', 'lg-control', 'lg-card');
+  host.removeAttribute('data-lg-host');
   delete host.dataset.lgReady;
   host.style.removeProperty('scale');
 }

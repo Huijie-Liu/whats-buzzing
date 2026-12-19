@@ -2400,16 +2400,16 @@ body.theme-dark .category-tab-highlight {
 .summary-card {
   border-radius: 28px;
   border: 1px solid transparent;
-  background: rgba(255, 255, 255, 0.85);
-  -webkit-backdrop-filter: blur(3px) saturate(1.5);
-  backdrop-filter: blur(3px) saturate(1.5);
+  background: rgba(255, 255, 255, 0.95);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
   box-shadow:
     0 16.5px 36px rgba(0, 0, 0, 0.08),
     0 26.4px 55.9px rgba(0, 0, 0, 0.08);
 }
 body.theme-dark .summary-card {
   border-color: rgba(255, 255, 255, 0.45);
-  background: rgba(40, 40, 40, 0.62);
+  background: rgba(40, 40, 40, 0.86);
 }
 .lg-host.lg-card[data-lg-ready] {
   box-shadow:
@@ -2511,3 +2511,14 @@ body.theme-dark .summary-fab svg.summary-ring .summary-ring-progress { stroke: #
   color: var(--muted);
 }
 .category-tab-highlight { transition: none; }
+
+
+/* Brief card: content scrolling never moves the page or the glass backdrop */
+.summary-overlay,
+.summary-card {
+  overscroll-behavior: contain;
+}
+.summary-card-body {
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
