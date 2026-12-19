@@ -2,7 +2,7 @@
 // Keep a complete set of static assets for offline use.
 
 // 每次发布前端资源时递增，旧缓存会在 activate 阶段被删除。
-const CACHE_NAME = "buzzing-v54-20261219";
+const CACHE_NAME = "buzzing-v55-20261219";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
@@ -15,6 +15,7 @@ const STATIC_ASSETS = [
   "/js/ui.js",
   "/js/utils.js",
   "/js/liquid-glass.js",
+  "/js/liquid-glass-tabs.js",
   "/js/vendor/liquid-glass-engine.js",
   "/js/vendor/liquid-glass-snapshot.js",
 ];

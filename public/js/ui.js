@@ -3,6 +3,7 @@
 // =========================================================================
 
 import { $, $$, toText, formatRelativeTime, isLiveTitle, escapeHtml, httpUrl, RequestBudget } from './utils.js';
+import { initGlassTabs, syncGlassTabs } from "./liquid-glass-tabs.js";
 import {
   state, SOURCES, SOURCE_GROUPS,
   activeGroupSources, setActiveGroup,
@@ -282,6 +283,8 @@ function buildCategoryIcon(key) {
   return icon;
 }
 
+let glassTabsInited = false;
+
 function renderCategoryTabs() {
   const tabs = els.categoryTabs;
   if (!tabs.querySelector(".category-tab")) {
@@ -293,7 +296,11 @@ function renderCategoryTabs() {
       const label = document.createElement("span");
       label.className = "category-tab-label";
       label.textContent = group.label;
-      button.append(buildCategoryIcon(group.key), label);
+      const highlight = document.createElement("span");
+      highlight.className = "category-tab-highlight";
+      highlight.dataset.lgHighlight = "";
+      highlight.setAttribute("aria-hidden", "true");
+      button.append(highlight, buildCategoryIcon(group.key), label);
       button.addEventListener("click", () => {
         if (state.activeGroup !== group.key) switchGroupWithState(group.key);
       });
@@ -305,7 +312,6 @@ function renderCategoryTabs() {
     els.glider = glider;
     tabs.style.setProperty("--tab-count", SOURCE_GROUPS.length);
     tabs.prepend(glider);
-    setupCategoryDrag();
   }
   for (const button of tabs.querySelectorAll(".category-tab")) {
     const active = button.dataset.group === state.activeGroup;
@@ -313,6 +319,11 @@ function renderCategoryTabs() {
     button.setAttribute("aria-pressed", active);
   }
   positionGlider(SOURCE_GROUPS.findIndex((group) => group.key === state.activeGroup));
+  if (!glassTabsInited) {
+    glassTabsInited = true;
+    if (!initGlassTabs(tabs)) setupCategoryDrag();
+  }
+  syncGlassTabs(true);
 }
 
 // =========================================================================

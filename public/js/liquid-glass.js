@@ -49,7 +49,7 @@ function isDisabledByPreference() {
 }
 
 function configFor(host) {
-  if (host.matches('.category-tabs')) return { kind: 'control', label: 'dock', pressScale: false };
+  if (host.matches('.category-tabs')) return { kind: 'control', label: 'dock', pressScale: false, swell: false };
   if (host.id === 'summaryButton') return { kind: 'control', label: 'fab', pressScale: true };
   if (host.id === 'searchBar') return { kind: 'control', label: 'search', pressScale: true };
   if (host.matches('.summary-card')) return { kind: 'card', label: 'brief' };
@@ -99,7 +99,7 @@ function attach(host) {
   }
 
   const isCard = cfg.kind === 'card';
-  const swell = !isCard;
+  const swell = !isCard && cfg.swell !== false;
   const state = {
     w: 0,
     h: 0,
@@ -109,6 +109,9 @@ function attach(host) {
     padX: PAD_X,
     padTop: PAD_TOP,
     padBottom: PAD_BOTTOM,
+    settle: 0,
+    wasLoading: host.classList.contains('summary-loading'),
+    wasDone: host.classList.contains('summary-done') && !host.classList.contains('summary-loading'),
   };
   const hovered = { value: false };
   const pressed = { value: false };
@@ -332,21 +335,24 @@ function attach(host) {
       // Keep the dock's scale frozen while a tab drag is in progress so geometry stays stable.
       if (host.classList.contains('is-dragging')) return false;
       if (still) {
+        state.settle = 0;
         press.x = press.v = growX.x = growX.v = growY.x = growY.v = 0;
         scale.x = 1;
         scale.v = 0;
         view.grow = 1;
         return false;
       }
-      const down = (pressed.value || view.held === true) && cfg.pressScale !== false;
-      const hover = hovered.value ? 1 : 0;
+      if (state.settle > 0) state.settle = Math.max(0, state.settle - dt);
+      const greeting = state.settle > 0;
+      const down = (pressed.value || view.held === true || greeting) && cfg.pressScale !== false;
+      const hover = hovered.value || greeting ? 1 : 0;
       const target = down ? PRESS_SCALE : hover ? HOVER_SCALE : 1;
       const a = stepSpring(press, down ? 1 : 0, SPRINGS.press, dt);
       const b = stepSpring(growX, hover, SPRINGS.hoverX, dt);
       const c = stepSpring(growY, hover, SPRINGS.hoverY, dt);
       const d = stepSpring(scale, target, SPRINGS.press, dt);
       view.grow = scale.x;
-      return a || b || c || d;
+      return a || b || c || d || greeting;
     },
     lens: (refresh) => buildLens(refresh),
     drawn: () => { host.dataset.lgReady = ''; },
@@ -356,6 +362,13 @@ function attach(host) {
   const wake = () => engine?.wake();
   const markDirty = () => { view.dirty = true; wake(); };
   const markRepaint = () => { view.repaint = true; wake(); };
+  const triggerPulse = (hold = 0.7) => {
+    state.settle = Math.max(state.settle, hold);
+    growX.v += 24;
+    growY.v += 20;
+    view.dirty = true;
+    wake();
+  };
 
   const onEnter = (e) => {
     if (!swell || e.pointerType !== 'mouse') return;
@@ -393,7 +406,17 @@ function attach(host) {
     wake();
   });
   io.observe(host);
-  const mo = new MutationObserver(markDirty);
+  const mo = new MutationObserver(() => {
+    if (cfg.label === 'fab') {
+      const loading = host.classList.contains('summary-loading');
+      const done = host.classList.contains('summary-done') && !loading;
+      if (loading && !state.wasLoading) triggerPulse(0.22);
+      if (done && !state.wasDone) triggerPulse(0.75);
+      state.wasLoading = loading;
+      state.wasDone = done;
+    }
+    markDirty();
+  });
   mo.observe(host, { attributes: true, attributeFilter: ['class', 'data-state', 'aria-expanded'], childList: false });
 
   hosts.set(host, { view, markDirty, markRepaint, ro, io, mo, onEnter, onLeave, onDown, onUp });
