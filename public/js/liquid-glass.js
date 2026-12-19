@@ -2,7 +2,7 @@
 // The lens engine and DOM backdrop painter are copied verbatim (MIT) from
 // https://github.com/bilalgursen/liquid-glass — see vendor/.
 
-import { DESIGN_HEIGHT, getGlassEngine, surfaceColorOf } from './vendor/liquid-glass-engine.js';
+import { DESIGN_HEIGHT, GLOW, LIGHT, getGlassEngine, surfaceColorOf } from './vendor/liquid-glass-engine.js';
 import { drawAround, drawDom } from './vendor/liquid-glass-snapshot.js';
 
 const PAD_X = 12;
@@ -322,6 +322,14 @@ function scan() {
 
 export function initLiquidGlass() {
   if (observed || isDisabledByPreference()) return;
+  // Tone the press flash / pointer light down: the kit's default glow is very bright on controls.
+  GLOW.amount = 1.05;
+  GLOW.stack = 1.5;
+  GLOW.select = 0.22;
+  GLOW.halo = 0.12;
+  LIGHT.strength = 0.16;
+  LIGHT.strengthDark = 0.1;
+  LIGHT.press = 0.6;
   try {
     engine = getGlassEngine();
   } catch {
