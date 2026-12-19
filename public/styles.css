@@ -2535,3 +2535,18 @@ body.theme-dark .summary-fab svg.summary-ring .summary-ring-progress { stroke: #
   transition-duration: 140ms;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+
+/* Dock: native GPU backdrop blur so content scrolling under it stays smooth */
+.category-tabs {
+  -webkit-backdrop-filter: blur(18px) saturate(1.8) !important;
+  backdrop-filter: blur(18px) saturate(1.8) !important;
+  background-color: color-mix(in srgb, var(--panel) 42%, var(--glass-tint));
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .category-tabs {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background-color: var(--panel);
+  }
+}

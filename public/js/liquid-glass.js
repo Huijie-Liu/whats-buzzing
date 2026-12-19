@@ -50,7 +50,7 @@ function isDisabledByPreference() {
 }
 
 function configFor(host) {
-  if (host.matches('.category-tabs')) return { kind: 'control', label: 'dock', pressScale: false, swell: false };
+  if (host.matches('.category-tabs')) return null;
   if (host.id === 'summaryButton') return { kind: 'control', label: 'fab', pressScale: true };
   if (host.id === 'searchBar') return { kind: 'control', label: 'search', pressScale: true };
   if (host.matches('.summary-card')) return { kind: 'card', label: 'brief' };

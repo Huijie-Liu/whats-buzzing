@@ -12,7 +12,6 @@ import {
   stepSpring,
   surfaceColorOf,
 } from './vendor/liquid-glass-engine.js';
-import { drawDom } from './vendor/liquid-glass-snapshot.js';
 
 const OPTION_UNITS = 80;
 const OPTICS = (OPTION_UNITS * 1.35) / 120;
@@ -56,6 +55,7 @@ function initTabs(root) {
   if (!ctx) return false;
   root.prepend(canvas);
   root.classList.add('has-glass-lens');
+  root.setAttribute('data-lg-host', '');
   root.style.overflow = 'visible';
 
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -158,8 +158,6 @@ function initTabs(root) {
     active = true;
   };
 
-  const skip = (el) => el.hasAttribute('data-lg-host') || el.hasAttribute('data-lg-skip');
-
   const view = {
     canvas,
     ctx,
@@ -220,7 +218,6 @@ function initTabs(root) {
       const bevel = lerp(OPTION_UNITS * 0.34, 28, pc);
       const pill = target.r === null;
       const radius = pill ? 999 : Math.min(mr.x * swell * s, hx, hy);
-      const themeDark = document.body.classList.contains('theme-dark');
       const width = root.offsetWidth + 2 * padX;
       const height = root.offsetHeight + padTop + padBottom;
       return {
@@ -244,35 +241,7 @@ function initTabs(root) {
         color,
         surface,
         edgeClear: 0.2,
-        refraction: {
-          paint: (back) => {
-            const r = root.getBoundingClientRect();
-            back.save();
-            drawDom(back, document.body, {
-              origin: { left: r.left - padX, top: r.top - padTop },
-              region: {
-                left: r.left - padX,
-                top: r.top - padTop,
-                right: r.right + padX,
-                bottom: r.bottom + padBottom,
-              },
-              skip,
-              onStale: () => {
-                view.dirty = true;
-                engine.wake();
-              },
-            });
-            back.restore();
-          },
-          refract: lerp(2, 12, pc) * OPTICS,
-          magnify: 0,
-          dispersion: 0,
-          blurCenter: 2.2,
-          blurEdge: 2.6,
-          frost: themeDark ? lerp(0.88, 0.76, pc) : lerp(0.9, 0.78, pc),
-          blur: lerp(10, 14, pc),
-          blurMix: 1,
-        },
+        tune: { mirror: 0, rim: 1.1, inner: 1, caustic: 1, reflection: 1.05 },
         cursorLight: true,
         pointerLight: true,
         screenX: box.left + mx.x,
