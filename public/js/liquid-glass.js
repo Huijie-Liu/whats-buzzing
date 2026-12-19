@@ -2,12 +2,25 @@
 // The lens engine and DOM backdrop painter are copied verbatim (MIT) from
 // https://github.com/bilalgursen/liquid-glass — see vendor/.
 
-import { DESIGN_HEIGHT, GLOW, LIGHT, getGlassEngine, surfaceColorOf } from './vendor/liquid-glass-engine.js';
-import { drawAround, drawDom } from './vendor/liquid-glass-snapshot.js';
+import {
+  DESIGN_HEIGHT,
+  GLOW,
+  LIGHT,
+  SPRINGS,
+  clamp,
+  getGlassEngine,
+  lerp,
+  stepSpring,
+  surfaceColorOf,
+} from './vendor/liquid-glass-engine.js';
+import { drawDom } from './vendor/liquid-glass-snapshot.js';
 
 const PAD_X = 12;
 const PAD_TOP = 12;
 const PAD_BOTTOM = 24;
+const PRESS_SCALE = 1.08;
+const HOVER_SCALE = 1.04;
+const HOVER_GROW = 0.08;
 
 const CARD_OPTICS = {
   tint: 0.6,
@@ -28,6 +41,7 @@ let observed = false;
 let repaintTimer = 0;
 let bodyObserver = null;
 let feedObserver = null;
+let releaseBound = false;
 
 function isDisabledByPreference() {
   return window.matchMedia('(prefers-reduced-transparency: reduce)').matches
@@ -35,9 +49,9 @@ function isDisabledByPreference() {
 }
 
 function configFor(host) {
-  if (host.matches('.category-tabs')) return { kind: 'control', label: 'dock' };
-  if (host.id === 'summaryButton') return { kind: 'control', label: 'fab' };
-  if (host.id === 'searchBar') return { kind: 'control', label: 'search' };
+  if (host.matches('.category-tabs')) return { kind: 'control', label: 'dock', pressScale: false };
+  if (host.id === 'summaryButton') return { kind: 'control', label: 'fab', pressScale: true };
+  if (host.id === 'searchBar') return { kind: 'control', label: 'search', pressScale: true };
   if (host.matches('.summary-card')) return { kind: 'card', label: 'brief' };
   return null;
 }
@@ -84,8 +98,24 @@ function attach(host) {
     return;
   }
 
-  const state = { w: 0, h: 0, corner: null, color: [1, 1, 1], surface: [1, 1, 1] };
   const isCard = cfg.kind === 'card';
+  const swell = !isCard;
+  const state = {
+    w: 0,
+    h: 0,
+    corner: null,
+    color: [1, 1, 1],
+    surface: [1, 1, 1],
+    padX: PAD_X,
+    padTop: PAD_TOP,
+    padBottom: PAD_BOTTOM,
+  };
+  const hovered = { value: false };
+  const pressed = { value: false };
+  const press = { x: 0, v: 0 };
+  const growX = { x: 0, v: 0 };
+  const growY = { x: 0, v: 0 };
+  const scale = { x: 1, v: 0 };
 
   function readHost() {
     state.w = host.offsetWidth;
@@ -97,49 +127,80 @@ function attach(host) {
     const themeDark = document.body.classList.contains('theme-dark');
     if (isCard) {
       state.color = themeDark ? [0, 0, 0] : [1, 1, 1];
+      state.padX = PAD_X;
+      state.padTop = PAD_TOP;
+      state.padBottom = PAD_BOTTOM;
     } else {
       const custom = style.getPropertyValue('--glass-tint').trim();
       const resolved = custom ? parseColor(custom) : null;
       const lum = 0.2126 * state.surface[0] + 0.7152 * state.surface[1] + 0.0722 * state.surface[2];
       state.color = resolved ? [resolved[0], resolved[1], resolved[2]] : (themeDark || lum < 0.5 ? [0, 0, 0] : [1, 1, 1]);
+      // Room for the hover/press swell and the drop shadow, kept constant so the canvas never resizes per frame.
+      const growMax = state.h * HOVER_GROW * 1.2;
+      state.padX = Math.max(PAD_X, Math.ceil((state.w / 2) * PRESS_SCALE + growMax - state.w / 2 + 6));
+      state.padTop = Math.max(PAD_TOP, Math.ceil((state.h / 2) * PRESS_SCALE + growMax - state.h / 2 + 6));
+      state.padBottom = Math.max(PAD_BOTTOM, state.padTop + 6);
     }
   }
 
   function buildLens(refresh) {
     if (refresh) readHost();
-    const { w, h, corner } = state;
+    const { w, h, corner, padX, padTop, padBottom } = state;
     if (w < 2 || h < 2) return null;
     const rect = host.getBoundingClientRect();
     const unit = h / DESIGN_HEIGHT;
-    const radius = corner === null ? 999 : corner;
-    const bevel = DESIGN_HEIGHT * 0.42;
-    const width = w + PAD_X * 2;
-    const height = h + PAD_TOP + PAD_BOTTOM;
-    const left = -PAD_X - host.clientLeft;
-    const top = -PAD_TOP - host.clientTop;
-    const box = {
-      left: rect.left - PAD_X,
-      top: rect.top - PAD_TOP,
-      width,
-      height,
-    };
+    const width = w + padX * 2;
+    const height = h + padTop + padBottom;
+    const left = -padX - host.clientLeft;
+    const top = -padTop - host.clientTop;
     const skip = (el) => el.hasAttribute('data-lg-host') || el.hasAttribute('data-lg-skip');
     const themeDark = document.body.classList.contains('theme-dark');
+
+    let radius;
+    let bevel;
+    let band;
+    let hx;
+    let hy;
+    let cx;
+    let cy;
+    if (isCard) {
+      radius = corner === null ? 999 : corner;
+      bevel = DESIGN_HEIGHT * 0.42;
+      band = corner === null ? undefined : bevel * 0.35;
+      hx = w / 2;
+      hy = h / 2;
+      cx = padX + w / 2;
+      cy = padTop + h / 2;
+    } else {
+      const p = clamp(press.x, -0.12, 1.15);
+      const s = Math.max(0.5, scale.x);
+      const k = lerp(1, PRESS_SCALE, p) / s;
+      const grow = (h * HOVER_GROW) / s;
+      hx = (w / 2) * k + grow * growX.x;
+      hy = (h / 2) * k + grow * growY.x;
+      cx = padX + w / 2;
+      cy = padTop + h / 2;
+      radius = corner === null ? 999 : corner * (hy / (h / 2));
+      const bevelBase = lerp(DESIGN_HEIGHT * 0.43, 62, p);
+      bevel = corner === null ? bevelBase : Math.min(bevelBase, (radius / unit) * 1.2);
+      band = corner === null ? undefined : bevelBase * 0.35;
+    }
+
     const common = {
       left,
       top,
       width,
       height,
       unit,
-      cx: PAD_X + w / 2,
-      cy: PAD_TOP + h / 2,
-      hx: w / 2,
-      hy: h / 2,
+      cx,
+      cy,
+      hx,
+      hy,
       radius,
       bodyX: 0,
-      bevel: corner === null ? bevel : Math.min(bevel, (radius / unit) * 1.2),
-      band: corner === null ? undefined : bevel * 0.35,
-      cursorLight: isCard ? false : true,
+      bevel,
+      band,
+      cursorLight: !isCard,
       pointerLight: !isCard,
       edgeClear: 0.2,
       color: state.color,
@@ -147,19 +208,29 @@ function attach(host) {
       screenX: rect.left + rect.width / 2,
       screenY: rect.top + rect.height / 2,
       scale: rect.width / Math.max(w, 1e-3),
-      reflection: isCard ? undefined : {
-        height: h,
-        paint: (around, reach) => {
-          const r = host.getBoundingClientRect();
-          const boxNow = {
-            left: r.left - PAD_X,
-            top: r.top - PAD_TOP,
-            width,
-            height,
-          };
-          drawAround(around, document.body, boxNow, reach, { skip });
+    };
+
+    const snapshot = (back) => {
+      const r = host.getBoundingClientRect();
+      // The layout frame without the hover/press scale (which the canvas itself already applies).
+      const lx = r.left + (r.width - w) / 2;
+      const ly = r.top + (r.height - h) / 2;
+      back.save();
+      drawDom(back, document.body, {
+        origin: { left: lx - padX, top: ly - padTop },
+        region: {
+          left: lx - padX,
+          top: ly - padTop,
+          right: lx + w + padX,
+          bottom: ly + h + padBottom,
         },
-      },
+        skip,
+        onStale: () => {
+          view.dirty = true;
+          engine?.wake();
+        },
+      });
+      back.restore();
     };
 
     if (isCard) {
@@ -182,35 +253,18 @@ function attach(host) {
           bendDepth: 0.7,
           saturation: 1.5,
           frostEdge: CARD_OPTICS.frostEdge,
+          mirror: 0,
           light: 0,
           shadow: 0,
         },
         refraction: {
-          paint: (back) => {
-            const r = host.getBoundingClientRect();
-            back.save();
-            drawDom(back, document.body, {
-              origin: { left: r.left - PAD_X, top: r.top - PAD_TOP },
-              region: {
-                left: r.left - PAD_X,
-                top: r.top - PAD_TOP,
-                right: r.right + PAD_X,
-                bottom: r.bottom + PAD_BOTTOM,
-              },
-              skip,
-              onStale: () => {
-                view.dirty = true;
-                engine?.wake();
-              },
-            });
-            back.restore();
-          },
+          paint: snapshot,
           refract: 1,
           magnify: 0,
           dispersion: 0,
           blurCenter: 0.35,
           blurEdge: 2.2,
-          frost: themeDark ? 0.6 : 0.6,
+          frost: 0.6,
           blur: CARD_OPTICS.blur,
           blurMix: CARD_OPTICS.frostMix,
           radial: 0.065,
@@ -218,33 +272,17 @@ function attach(host) {
       };
     }
 
+    // No rim mirror picture: clear glass keeps its own rim light and specular, without copying neighbours.
     return {
       ...common,
-      shadow: 0.12,
-      shadowSoftness: 34,
-      shadowOffset: 22,
+      shadow: 0.12 * lerp(0.55, 1, clamp(press.x)),
+      shadowSoftness: 34 * lerp(0.6, 1, clamp(press.x)),
+      shadowOffset: 22 * lerp(0.5, 1, clamp(press.x)),
       strength: 1,
+      tune: { mirror: 0 },
       refraction: {
-        paint: (back) => {
-          const r = host.getBoundingClientRect();
-          back.save();
-          drawDom(back, document.body, {
-            origin: { left: r.left - PAD_X, top: r.top - PAD_TOP },
-            region: {
-              left: r.left - PAD_X,
-              top: r.top - PAD_TOP,
-              right: r.right + PAD_X,
-              bottom: r.bottom + PAD_BOTTOM,
-            },
-            skip,
-            onStale: () => {
-              view.dirty = true;
-              engine?.wake();
-            },
-          });
-          back.restore();
-        },
-        refract: 44,
+        paint: snapshot,
+        refract: 44 * clamp(1 - press.x * 0.1, 0.75, 1.1),
         magnify: 0,
         dispersion: 0.12,
         blurCenter: 0.35,
@@ -263,7 +301,25 @@ function attach(host) {
     button: !isCard,
     pull: false,
     grow: 1,
-    step: () => false,
+    step: (dt, still) => {
+      if (!swell) return false;
+      if (still) {
+        press.x = press.v = growX.x = growX.v = growY.x = growY.v = 0;
+        scale.x = 1;
+        scale.v = 0;
+        view.grow = 1;
+        return false;
+      }
+      const down = (pressed.value || view.held === true) && cfg.pressScale !== false;
+      const hover = hovered.value ? 1 : 0;
+      const target = down ? PRESS_SCALE : hover ? HOVER_SCALE : 1;
+      const a = stepSpring(press, down ? 1 : 0, SPRINGS.press, dt);
+      const b = stepSpring(growX, hover, SPRINGS.hoverX, dt);
+      const c = stepSpring(growY, hover, SPRINGS.hoverY, dt);
+      const d = stepSpring(scale, target, SPRINGS.press, dt);
+      view.grow = scale.x;
+      return a || b || c || d;
+    },
     lens: (refresh) => buildLens(refresh),
     drawn: () => { host.dataset.lgReady = ''; },
     lost: () => { delete host.dataset.lgReady; },
@@ -272,6 +328,35 @@ function attach(host) {
   const wake = () => engine?.wake();
   const markDirty = () => { view.dirty = true; wake(); };
   const markRepaint = () => { view.repaint = true; wake(); };
+
+  const onEnter = (e) => {
+    if (!swell || e.pointerType !== 'mouse') return;
+    hovered.value = true;
+    wake();
+  };
+  const onLeave = () => {
+    if (!swell) return;
+    hovered.value = false;
+    pressed.value = false;
+    wake();
+  };
+  const onDown = () => {
+    if (!swell) return;
+    pressed.value = true;
+    wake();
+  };
+  const onUp = () => {
+    if (!swell || !pressed.value) return;
+    pressed.value = false;
+    wake();
+  };
+  if (swell) {
+    host.addEventListener('pointerenter', onEnter);
+    host.addEventListener('pointerleave', onLeave);
+    host.addEventListener('pointerdown', onDown);
+    host.addEventListener('pointerup', onUp);
+    host.addEventListener('pointercancel', onUp);
+  }
 
   const ro = new ResizeObserver(markDirty);
   ro.observe(host);
@@ -283,7 +368,7 @@ function attach(host) {
   const mo = new MutationObserver(markDirty);
   mo.observe(host, { attributes: true, attributeFilter: ['class', 'data-state', 'aria-expanded'], childList: false });
 
-  hosts.set(host, { view, markDirty, markRepaint, ro, io, mo });
+  hosts.set(host, { view, markDirty, markRepaint, ro, io, mo, onEnter, onLeave, onDown, onUp });
   engine.add(view);
 }
 
@@ -294,10 +379,16 @@ function detach(host) {
   entry.ro.disconnect();
   entry.io.disconnect();
   entry.mo.disconnect();
+  host.removeEventListener('pointerenter', entry.onEnter);
+  host.removeEventListener('pointerleave', entry.onLeave);
+  host.removeEventListener('pointerdown', entry.onDown);
+  host.removeEventListener('pointerup', entry.onUp);
+  host.removeEventListener('pointercancel', entry.onUp);
   engine?.remove(entry.view);
   host.querySelector('.lg-canvas')?.remove();
   host.classList.remove('lg-host', 'lg-control', 'lg-card');
   delete host.dataset.lgReady;
+  host.style.removeProperty('scale');
 }
 
 function scheduleRepaint() {
@@ -338,6 +429,15 @@ export function initLiquidGlass() {
   if (!engine) return;
   observed = true;
   scan();
+
+  if (!releaseBound) {
+    releaseBound = true;
+    const release = () => {
+      for (const entry of hosts.values()) entry.onUp();
+    };
+    window.addEventListener('pointerup', release, { passive: true, capture: true });
+    window.addEventListener('pointercancel', release, { passive: true, capture: true });
+  }
 
   bodyObserver = new MutationObserver((mutations) => {
     const themeChanged = mutations.some((m) => m.type === 'attributes');

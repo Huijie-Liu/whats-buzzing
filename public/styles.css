@@ -2303,3 +2303,9 @@ body.theme-dark {
   max-width: none;
   pointer-events: none;
 }
+
+/* The WebGL glass springs move and scale the host itself. */
+.summary-fab.lg-host[data-lg-ready]:hover,
+.summary-fab.lg-host[data-lg-ready]:active {
+  transform: none !important;
+}
