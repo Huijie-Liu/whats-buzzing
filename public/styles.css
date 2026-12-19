@@ -2313,3 +2313,11 @@ body.theme-dark {
 .summary-fab.lg-host[data-lg-ready] svg {
   filter: drop-shadow(0 1px 1.5px rgba(120, 70, 0, 0.22));
 }
+
+/* While dragging the dock, the lens and tab icons follow the finger directly. */
+.category-tabs.is-dragging .category-icon,
+.category-tabs.is-dragging .category-tab-label {
+  transition-duration: 80ms;
+  transition-timing-function: linear;
+}
+.category-tabs.is-dragging .category-tab { transition: none; }

@@ -329,6 +329,8 @@ function attach(host) {
     grow: 1,
     step: (dt, still) => {
       if (!swell) return false;
+      // Keep the dock's scale frozen while a tab drag is in progress so geometry stays stable.
+      if (host.classList.contains('is-dragging')) return false;
       if (still) {
         press.x = press.v = growX.x = growX.v = growY.x = growY.v = 0;
         scale.x = 1;
@@ -361,7 +363,7 @@ function attach(host) {
     wake();
   };
   const onLeave = () => {
-    if (!swell) return;
+    if (!swell || host.classList.contains('is-dragging')) return;
     hovered.value = false;
     pressed.value = false;
     wake();

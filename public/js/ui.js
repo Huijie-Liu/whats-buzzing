@@ -183,7 +183,7 @@ function setupCategoryDrag() {
   // Pointer samples only update coordinates, including on high-rate mice.
   function paint() {
     frame = 0;
-    if (!bounds) measure();
+    if (!bounds || drag?.moving) measure();
     const reduced = prefersReducedMotion();
     if (!reduced && finePointer.matches) {
       const x = pointerX - bounds.dock.left;
@@ -204,20 +204,30 @@ function setupCategoryDrag() {
     positionGlider(position, stretch);
   }
 
-  function finish(e) {
-    if (!drag || drag.id !== e.pointerId) return;
-    const moving = drag.moving;
+  function resetDrag() {
     drag = null;
-    if (!moving) return;
     nav.classList.remove("is-dragging");
     nearest?.classList.remove("is-near");
     nearest = null;
-    tabs.forEach((tab) => tab.style.removeProperty("--lens"));
-    if (e.type === "pointerup") {
+    tabs.forEach((tab) => {
+      tab.classList.remove("is-near");
+      tab.style.removeProperty("--lens");
+    });
+  }
+
+  function finish(e) {
+    if (!drag) return;
+    if (e?.pointerId !== undefined && drag.id !== e.pointerId) return;
+    const d = drag;
+    const moving = d.moving;
+    const x = Number.isFinite(e?.clientX) && e?.clientX !== 0 ? e.clientX : d.lastX;
+    resetDrag();
+    if (!moving) return;
+    if (e?.type === "pointerup" && Number.isFinite(x)) {
       suppressClick = true;
       setTimeout(() => { suppressClick = false; }, 500);
-      if (!bounds) measure();
-      const target = tabs[Math.round(tabPosition(e.clientX))].dataset.group;
+      measure();
+      const target = tabs[Math.round(tabPosition(x))].dataset.group;
       if (target !== state.activeGroup) {
         switchGroupWithState(target);
         return;
@@ -227,10 +237,11 @@ function setupCategoryDrag() {
   }
 
   nav.addEventListener("pointerdown", (e) => {
-    if (drag || e.button !== 0 || !e.isPrimary) return;
+    if (e.button !== 0 || !e.isPrimary) return;
+    if (drag) resetDrag();
     suppressClick = false;
     measure();
-    drag = { id: e.pointerId, startX: e.clientX, moving: false };
+    drag = { id: e.pointerId, startX: e.clientX, lastX: e.clientX, moving: false };
   });
 
   nav.addEventListener("pointermove", (e) => {
@@ -242,14 +253,17 @@ function setupCategoryDrag() {
       try { nav.setPointerCapture(e.pointerId); } catch { /* pointer already released */ }
     }
     if (!drag?.moving && (e.pointerType !== "mouse" || !finePointer.matches || prefersReducedMotion())) return;
+    if (drag) drag.lastX = e.clientX;
     pointerX = e.clientX;
     pointerY = e.clientY;
     if (!frame) frame = requestAnimationFrame(paint);
   }, { passive: true });
 
-  // A press can end off the dock before the pointer is captured.
+  // A press can end off the dock, in another window, or when the tab loses focus.
   document.addEventListener("pointerup", finish, true);
   document.addEventListener("pointercancel", finish, true);
+  window.addEventListener("blur", () => finish({ type: "blur" }));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) finish({ type: "cancel" }); });
   nav.addEventListener("lostpointercapture", (e) => { if (e.target === nav) finish(e); });
   window.addEventListener("resize", () => { bounds = null; });
   nav.addEventListener("click", (e) => {
