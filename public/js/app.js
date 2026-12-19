@@ -19,12 +19,17 @@
 // =========================================================================
 
 import { init } from './ui.js';
+import { initLiquidGlass } from './liquid-glass.js';
 
 // Boot the application once the DOM is ready.
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", init);
-} else {
+function boot() {
   init();
+  initLiquidGlass();
+}
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", boot);
+} else {
+  boot();
 }
 
 // Register service worker for offline caching (PWA)

@@ -14,6 +14,9 @@ const STATIC_ASSETS = [
   "/js/api.js",
   "/js/ui.js",
   "/js/utils.js",
+  "/js/liquid-glass.js",
+  "/js/vendor/liquid-glass-engine.js",
+  "/js/vendor/liquid-glass-snapshot.js",
 ];
 
 // Install: precache static assets

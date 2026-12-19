@@ -2279,3 +2279,27 @@ body.theme-dark {
   from { background-position: 200% 0; }
   to { background-position: -200% 0; }
 }
+
+/* =========================================================================
+   REAL WEBGL2 LIQUID GLASS HOSTS (engine copied from bilalgursen/liquid-glass)
+   ========================================================================= */
+.lg-host { isolation: isolate; }
+.lg-host[data-lg-ready] {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.lg-host[data-lg-ready]::before { display: none !important; }
+.lg-host.lg-control[data-lg-ready] { overflow: visible !important; }
+.lg-host[data-lg-ready] > .dock-sheen { display: none !important; }
+.lg-host.lg-card[data-lg-ready] {
+  box-shadow: 0 24px 74px rgba(5, 17, 44, 0.3) !important;
+}
+.lg-host > canvas.lg-canvas {
+  position: absolute;
+  z-index: -1;
+  max-width: none;
+  pointer-events: none;
+}
