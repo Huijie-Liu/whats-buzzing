@@ -368,9 +368,14 @@ class FrontendTests(unittest.TestCase):
         page.wait_for_selector(".story-zhihu")
         page.keyboard.press("j")
         page.keyboard.press("s")
+        page.wait_for_selector(".summary-overlay", timeout=3000)
+        page.keyboard.press("Escape")
+        # Hiding the preview leaves the background request queued for the first eligible news.
+        self.assertEqual(page.locator("#summaryButton").get_attribute("aria-busy"), "true")
         with page.expect_request("**/api/summary", timeout=3000) as req:
             page.evaluate("s => window.emit(s)", MOCK_SOURCE_EVENT)
         self.assertEqual({i["source"] for i in req.value.post_data_json["items"]}, {"hn"})
+        page.keyboard.press("s")
         page.wait_for_selector(".summary-overview")
         self.assertEqual(page.locator("#feed").get_attribute("aria-busy"), "true")
         self.assertTrue(page.locator("main").evaluate("el => el.inert"))
@@ -604,7 +609,7 @@ class FrontendTests(unittest.TestCase):
         page = self._page
         page.emulate_media(reduced_motion="reduce", contrast="more")
         self._go()
-        for selector in (".story", ".column", "#categoryTabs", "#summaryButton"):
+        for selector in (".story", ".column", ".category-track", "#searchButton", "#summaryButton"):
             blur = page.locator(selector).first.evaluate("el => getComputedStyle(el).backdropFilter")
             self.assertEqual(blur, "none")
         page.keyboard.press("5")
@@ -621,6 +626,104 @@ class FrontendTests(unittest.TestCase):
                 self.assertGreater(brief["x"], target["x"] + target["width"])
                 if width <= 600:
                     self.assertAlmostEqual(brief["y"], target["y"], delta=2)
+
+    def test_glass_lens_shared_context_and_cleanup(self):
+        """Holding a choice opens a lens. Reopening panels reuses the renderer."""
+        page = self._page
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.add_init_script("""
+            window.glContexts = new Set();
+            const context = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function(type, ...rest) {
+                const ctx = context.call(this, type, ...rest);
+                if (type === 'webgl2') window.glContexts.add(ctx);
+                return ctx;
+            };
+        """)
+        self._go()
+        page.wait_for_function("glContexts.size > 0", timeout=5000)
+        if page.evaluate("glContexts.has(null)"):
+            self.skipTest("WebGL2 unavailable in this browser")
+        page.wait_for_selector("#searchButton[data-glass-ready]", timeout=5000)
+        self.assertIn("blur(18px)", page.locator(".category-track").evaluate("e => getComputedStyle(e).backdropFilter"))
+        tabs = page.locator(".category-tab")
+        first = tabs.first.bounding_box()
+        page.mouse.move(first["x"] + first["width"] / 2, first["y"] + first["height"] / 2)
+        page.mouse.down()
+        page.wait_for_selector(".category-options[data-glass-moving] > canvas", timeout=5000)
+        self.assertEqual(page.locator(".category-glider").evaluate("e => getComputedStyle(e).opacity"), "0")
+        page.mouse.move(first["x"] + first["width"] * 2, first["y"] + first["height"] / 2)
+        page.evaluate("window.dispatchEvent(new Event('blur'))")
+        page.wait_for_selector(".category-options:not(.is-dragging):not([data-glass-moving])", timeout=5000)
+        page.mouse.up()
+        self.assertEqual(tabs.first.get_attribute("aria-checked"), "true")
+        count = page.locator("canvas").count()
+        for key in ("s", "Escape", "s", "Escape", "?"):
+            page.keyboard.press(key)
+        page.wait_for_selector(".kbd-card[data-glass-ready]", timeout=5000)
+        page.keyboard.press("Escape")
+        page.wait_for_selector("[role=dialog]", state="detached", timeout=5000)
+        self.assertEqual(page.locator("canvas").count(), count)
+        self.assertEqual(page.evaluate("glContexts.size"), 1)
+        page.emulate_media(contrast="more")
+        page.wait_for_selector("[data-glass-host]", state="detached", timeout=3000)
+        self.assertEqual(page.locator("canvas").count(), 0)
+        page.emulate_media(contrast="no-preference")
+        page.wait_for_selector("#searchButton[data-glass-ready]", timeout=5000)
+        self.assertEqual(page.evaluate("glContexts.size"), 1)
+        self.assertFalse(errors)
+
+    def test_glass_fallback_without_webgl(self):
+        """An unavailable GPU leaves keyboard, drag and dialog behaviour intact."""
+        page = self._page
+        page.add_init_script("""
+            const context = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function(type, ...rest) {
+                return type === 'webgl2' ? null : context.call(this, type, ...rest);
+            };
+        """)
+        self._go()
+        self.assertEqual(page.locator("canvas").count(), 0)
+        tabs = page.locator(".category-tab")
+        self.assertEqual(page.locator('.category-tab[tabindex="0"]').count(), 1)
+        tabs.first.focus()
+        for key, expected in (("ArrowLeft", "sports"), ("ArrowRight", "hot"), ("End", "sports"), ("Home", "hot")):
+            page.keyboard.press(key)
+            active = page.locator('.category-tab:focus[aria-checked="true"]')
+            self.assertEqual(active.get_attribute("data-group"), expected)
+        tabs.first.drag_to(tabs.nth(2))
+        self.assertEqual(page.locator(".category-tab.active").get_attribute("data-group"), "business")
+        page.locator("#summaryButton").click()
+        page.wait_for_selector("#summaryButton.summary-done", timeout=5000)
+        page.locator("#summaryButton").click()
+        page.wait_for_selector(".summary-card")
+        page.keyboard.press("Escape")
+        page.wait_for_selector(".summary-overlay", state="detached")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "summaryButton")
+
+    def test_search_droplet_and_mobile_layout(self):
+        """The clear action keeps the input focused and leaves cancel separate."""
+        page = self._page
+        page.set_viewport_size({"width": 320, "height": 720})
+        self._go()
+        page.locator("#searchButton").click()
+        field = page.locator("#searchInput")
+        reset = page.locator("#searchReset")
+        self.assertTrue(reset.is_hidden())
+        field.fill("WebAssembly")
+        self.assertTrue(reset.is_visible())
+        self.assertEqual(page.locator(".story:not(.hidden-by-search)").count(), 1)
+        self.assertLess(reset.bounding_box()["x"] + reset.bounding_box()["width"],
+                        page.locator("#searchClose").bounding_box()["x"])
+        reset.click()
+        self.assertEqual(field.input_value(), "")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "searchInput")
+        reset.wait_for(state="hidden")
+        self.assertEqual(page.locator(".story:not(.hidden-by-search)").count(), 3)
+        page.locator("#searchClose").click()
+        self.assertTrue(field.is_hidden())
+        self.assertEqual(page.locator("#searchButton").get_attribute("aria-expanded"), "false")
 
     def test_search_filter(self):
         """Search filters cards by title."""
@@ -652,6 +755,39 @@ class FrontendTests(unittest.TestCase):
         )
         text = self._page.locator("#lastUpdated").text_content() or ""
         self.assertIn("更新于", text)
+
+    def test_summary_stream_updates_ring_before_opening(self):
+        """A second click joins the background stream and shares its progress."""
+        page = self._page
+        page.add_init_script("""
+            const original = window.fetch.bind(window);
+            window.briefRequests = 0;
+            window.fetch = (url, opts) => {
+                if (url !== "/api/summary") return original(url, opts);
+                window.briefRequests++;
+                return Promise.resolve(new Response(new ReadableStream({start(c) {
+                    window.emitBrief = obj => c.enqueue(new TextEncoder().encode(JSON.stringify(obj) + '\\n'));
+                }})));
+            };
+        """)
+        self._go()
+        button = page.locator("#summaryButton")
+        progress_js = "Number(document.querySelector('#summaryButton').style.getPropertyValue('--summary-progress'))"
+        self.assertEqual(page.evaluate(progress_js), 0)
+        button.click()
+        page.evaluate("emitBrief({type:'chunk', text:'**深度分析**'})")
+        page.wait_for_function(f"() => {progress_js} > 8", timeout=3000)
+        self.assertFalse(page.locator("main").evaluate("el => el.inert"))
+        self.assertEqual(page.locator(".summary-overlay").count(), 0)
+        button.click()
+        progress = page.locator(".summary-progress").get_attribute("aria-valuenow")
+        self.assertEqual(int(progress), page.evaluate(progress_js))
+        page.keyboard.press("Escape")
+        page.evaluate("emitBrief({type:'done', text:'**深度分析**\\n内容'})")
+        page.wait_for_selector("#summaryButton.summary-done", timeout=3000)
+        self.assertEqual(page.evaluate("briefRequests"), 1)
+        self.assertEqual(page.evaluate(progress_js), 100)
+        self.assertFalse(page.locator(".summary-ring").evaluate("e => Number(getComputedStyle(e).opacity)"))
 
     def test_summary_first_click_quiet_then_opens_card(self):
         """The first click only starts generation with a ring; the card opens once the brief is ready."""

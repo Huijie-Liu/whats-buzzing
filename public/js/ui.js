@@ -2,8 +2,8 @@
 // ui.js — DOM rendering, keyboard navigation, modals & interaction
 // =========================================================================
 
+import { initGlass, mountGlass, unmountGlass, syncGlass } from './glass.js';
 import { $, $$, toText, formatRelativeTime, isLiveTitle, escapeHtml, httpUrl, RequestBudget } from './utils.js';
-import { initGlassTabs, syncGlassTabs } from "./liquid-glass-tabs.js";
 import {
   state, SOURCES, SOURCE_GROUPS,
   activeGroupSources, setActiveGroup,
@@ -38,13 +38,16 @@ let els = {};
 function cacheElements() {
   els = {
     categoryTabs:  $("#categoryTabs"),
+    categoryOptions: $(".category-options"),
     feed:           $("#feed"),
     template:       $("#articleTemplate"),
     summaryButton:  $("#summaryButton"),
     lastUpdated:    $("#lastUpdated"),
     feedStatus:     $("#feedStatus"),
     loadBar:         $("#loadBar"),
+    searchButton:   $("#searchButton"),
     searchBar:      $("#searchBar"),
+    searchReset:    $("#searchReset"),
     searchInput:    $("#searchInput"),
     searchCount:    $("#searchCount"),
     searchClose:    $("#searchClose"),
@@ -76,6 +79,7 @@ function applyTheme() {
   document.body.classList.toggle("theme-dark", dark);
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
   $('meta[name="theme-color"]').content = dark ? "#050911" : "#eef2ff";
+  syncGlass(els.categoryOptions);
 }
 
 function setTheme(mode) {
@@ -120,159 +124,74 @@ const CATEGORY_ICONS = {
   sports: '<path d="M8 4h8v4a4 4 0 0 1-8 0V4z"/><path d="M8 6H5v2a3 3 0 0 0 3 3M16 6h3v2a3 3 0 0 1-3 3M12 12v5M9 21h6"/>',
 };
 
-function positionGlider(index, stretch = 0) {
-  // The glider occupies the first grid cell. Percentages track tab width
-  // through rotation, zoom and resizing without measuring the resting dock.
-  els.glider.style.transform =
-    `translateX(${index * 100}%) scale(${1 + stretch}, ${1 - stretch * 0.38})`;
-}
+// GlassLens handles the optics. Keep selection here so a drag also works
+// before the shader loads, with reduced motion and on CSS-only devices.
+function bindCategoryControls(group) {
+  const tabs = [...group.querySelectorAll(".category-tab")];
+  let press;
 
-function attachGlassSpotlight(el) {
-  if (!el || el.dataset.spotlight) return;
-  el.dataset.spotlight = "1";
-  const move = (e) => {
-    const rect = el.getBoundingClientRect();
-    el.style.setProperty("--gx", `${((e.clientX - rect.left) / rect.width) * 100}%`);
-    el.style.setProperty("--gy", `${((e.clientY - rect.top) / rect.height) * 100}%`);
-  };
-  const clear = () => {
-    el.style.removeProperty("--gx");
-    el.style.removeProperty("--gy");
-  };
-  el.addEventListener("pointermove", move, { passive: true });
-  el.addEventListener("pointerdown", move, { passive: true });
-  el.addEventListener("pointerleave", clear, { passive: true });
-}
-
-function setupCategoryDrag() {
-  const nav = els.categoryTabs;
-  const tabs = [...nav.querySelectorAll(".category-tab")];
-  const sheen = document.createElement("span");
-  sheen.className = "dock-sheen";
-  sheen.setAttribute("aria-hidden", "true");
-  nav.prepend(sheen);
-
-  const finePointer = matchMedia("(hover: hover) and (pointer: fine)");
-  let bounds;
-  let drag = null;
-  let frame = 0;
-  let pointerX, pointerY;
-  let nearest = null;
-  let suppressClick = false;
-
-  function measure() {
-    const dock = nav.getBoundingClientRect();
-    const first = tabs[0].getBoundingClientRect();
-    bounds = { dock, start: first.left + first.width / 2, step: first.width };
-  }
-
-  function tabPosition(x) {
-    const position = (x - bounds.start) / bounds.step;
-    return Math.max(0, Math.min(tabs.length - 1, position));
-  }
-
-  // A travelling lens: tabs swell as the selection passes over them.
-  function paintLens(position) {
-    tabs.forEach((tab, i) => {
-      const distance = Math.min(1, Math.abs(position - i));
-      const near = 1 - distance;
-      tab.style.setProperty("--lens", (near * near * (3 - 2 * near)).toFixed(3));
-    });
-  }
-
-  // Share one frame between the specular reflection and the sliding lens.
-  // Pointer samples only update coordinates, including on high-rate mice.
-  function paint() {
-    frame = 0;
-    if (!bounds || drag?.moving) measure();
-    const reduced = prefersReducedMotion();
-    if (!reduced && finePointer.matches) {
-      const x = pointerX - bounds.dock.left;
-      const y = pointerY - bounds.dock.top;
-      sheen.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+  group.addEventListener("keydown", (event) => {
+    const index = tabs.indexOf(event.target);
+    if (index < 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+    let next;
+    switch (event.key) {
+      case "ArrowLeft": next = (index + tabs.length - 1) % tabs.length; break;
+      case "ArrowRight": next = (index + 1) % tabs.length; break;
+      case "Home": next = 0; break;
+      case "End": next = tabs.length - 1; break;
+      default: return;
     }
-    if (!drag?.moving) return;
-    const position = tabPosition(pointerX);
-    const target = tabs[Math.round(position)];
-    if (target !== nearest) {
-      nearest?.classList.remove("is-near");
-      nearest = target;
-      nearest.classList.add("is-near");
-    }
-    // Widen while spanning two tabs and contract as the lens settles.
-    const stretch = reduced ? 0 : 0.035 + 0.13 * Math.abs(Math.sin(Math.PI * position));
-    paintLens(position);
-    positionGlider(position, stretch);
-  }
-
-  function resetDrag() {
-    drag = null;
-    nav.classList.remove("is-dragging");
-    nearest?.classList.remove("is-near");
-    nearest = null;
-    tabs.forEach((tab) => {
-      tab.classList.remove("is-near");
-      tab.style.removeProperty("--lens");
-    });
-  }
-
-  function finish(e) {
-    if (!drag) return;
-    if (e?.pointerId !== undefined && drag.id !== e.pointerId) return;
-    const d = drag;
-    const moving = d.moving;
-    const x = Number.isFinite(e?.clientX) && e?.clientX !== 0 ? e.clientX : d.lastX;
-    resetDrag();
-    if (!moving) return;
-    if (e?.type === "pointerup" && Number.isFinite(x)) {
-      suppressClick = true;
-      setTimeout(() => { suppressClick = false; }, 500);
-      measure();
-      const target = tabs[Math.round(tabPosition(x))].dataset.group;
-      if (target !== state.activeGroup) {
-        switchGroupWithState(target);
-        return;
-      }
-    }
-    positionGlider(tabs.findIndex((tab) => tab.classList.contains("active")));
-  }
-
-  nav.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || !e.isPrimary) return;
-    if (drag) resetDrag();
-    suppressClick = false;
-    measure();
-    drag = { id: e.pointerId, startX: e.clientX, lastX: e.clientX, moving: false };
+    event.preventDefault();
+    tabs[next].click();
+    tabs[next].focus({ preventScroll: true });
   });
 
-  nav.addEventListener("pointermove", (e) => {
-    if (drag && drag.id !== e.pointerId) return;
-    const threshold = e.pointerType === "touch" ? 8 : 4;
-    if (drag && !drag.moving && Math.abs(e.clientX - drag.startX) > threshold) {
-      drag.moving = true;
-      nav.classList.add("is-dragging");
-      try { nav.setPointerCapture(e.pointerId); } catch { /* pointer already released */ }
+  group.addEventListener("pointerdown", (event) => {
+    if (!event.isPrimary || event.button !== 0 || !event.target.closest(".category-tab")) return;
+    press = { id: event.pointerId, start: event.clientX };
+  });
+  group.addEventListener("pointermove", (event) => {
+    if (press?.id !== event.pointerId) return;
+    if (!press.dragging) {
+      if (Math.abs(event.clientX - press.start) < 4) return;
+      press.dragging = true;
+      try { group.setPointerCapture(event.pointerId); } catch { /* Pointer already released. */ }
+      group.classList.add("is-dragging");
     }
-    if (!drag?.moving && (e.pointerType !== "mouse" || !finePointer.matches || prefersReducedMotion())) return;
-    if (drag) drag.lastX = e.clientX;
-    pointerX = e.clientX;
-    pointerY = e.clientY;
-    if (!frame) frame = requestAnimationFrame(paint);
-  }, { passive: true });
-
-  // A press can end off the dock, in another window, or when the tab loses focus.
+    if (!group.hasAttribute("data-glass-moving")) {
+      const active = group.querySelector(".active").getBoundingClientRect();
+      const x = Math.max(tabs[0].getBoundingClientRect().left,
+        Math.min(tabs.at(-1).getBoundingClientRect().left, event.clientX - active.width / 2));
+      els.glider.style.translate = `${x - active.left}px`;
+    }
+  });
+  function finish(event) {
+    if (press?.id !== event.pointerId) return;
+    const dragging = press.dragging;
+    press = null;
+    if (!dragging) return;
+    group.classList.remove("is-dragging");
+    els.glider.style.translate = "";
+    // A visible lens commits its own selection on pointerup. Only simulate
+    // the release when it hasn't drawn or the user disabled animations.
+    if (event.type !== "pointerup" || group.hasAttribute("data-glass-moving")) return;
+    const first = tabs[0].getBoundingClientRect();
+    const step = tabs[1].getBoundingClientRect().left - first.left;
+    const index = Math.round((event.clientX - first.left - first.width / 2) / step);
+    const target = tabs[Math.max(0, Math.min(tabs.length - 1, index))];
+    if (!target.classList.contains("active")) target.click();
+  }
+  // End the kit's window listeners too if the browser never delivers pointerup.
+  function cancelPress() {
+    if (press) group.dispatchEvent(new PointerEvent("pointercancel", { pointerId: press.id, bubbles: true }));
+  }
   document.addEventListener("pointerup", finish, true);
   document.addEventListener("pointercancel", finish, true);
-  window.addEventListener("blur", () => finish({ type: "blur" }));
-  document.addEventListener("visibilitychange", () => { if (document.hidden) finish({ type: "cancel" }); });
-  nav.addEventListener("lostpointercapture", (e) => { if (e.target === nav) finish(e); });
-  window.addEventListener("resize", () => { bounds = null; });
-  nav.addEventListener("click", (e) => {
-    if (!suppressClick || e.detail === 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    suppressClick = false;
-  }, true);
+  group.addEventListener("lostpointercapture", (e) => {
+    if (e.target === group && e.pointerId === press?.id) cancelPress();
+  });
+  window.addEventListener("blur", cancelPress);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) cancelPress(); });
 }
 
 function buildCategoryIcon(key) {
@@ -283,24 +202,19 @@ function buildCategoryIcon(key) {
   return icon;
 }
 
-let glassTabsInited = false;
-
 function renderCategoryTabs() {
-  const tabs = els.categoryTabs;
+  const tabs = els.categoryOptions;
   if (!tabs.querySelector(".category-tab")) {
     for (const group of SOURCE_GROUPS) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "category-tab";
+      button.setAttribute("role", "radio");
       button.dataset.group = group.key;
       const label = document.createElement("span");
       label.className = "category-tab-label";
       label.textContent = group.label;
-      const highlight = document.createElement("span");
-      highlight.className = "category-tab-highlight";
-      highlight.dataset.lgHighlight = "";
-      highlight.setAttribute("aria-hidden", "true");
-      button.append(highlight, buildCategoryIcon(group.key), label);
+      button.append(buildCategoryIcon(group.key), label);
       button.addEventListener("click", () => {
         if (state.activeGroup !== group.key) switchGroupWithState(group.key);
       });
@@ -309,21 +223,20 @@ function renderCategoryTabs() {
     const glider = document.createElement("span");
     glider.className = "category-glider";
     glider.setAttribute("aria-hidden", "true");
+    glider.dataset.glassHighlight = "";
     els.glider = glider;
     tabs.style.setProperty("--tab-count", SOURCE_GROUPS.length);
-    tabs.prepend(glider);
+    bindCategoryControls(tabs);
   }
   for (const button of tabs.querySelectorAll(".category-tab")) {
     const active = button.dataset.group === state.activeGroup;
     button.classList.toggle("active", active);
-    button.setAttribute("aria-pressed", active);
+    button.setAttribute("aria-checked", active);
+    button.tabIndex = active ? 0 : -1;
+    if (active && els.glider.parentElement !== button) button.prepend(els.glider);
   }
-  positionGlider(SOURCE_GROUPS.findIndex((group) => group.key === state.activeGroup));
-  if (!glassTabsInited) {
-    glassTabsInited = true;
-    if (!initGlassTabs(tabs)) setupCategoryDrag();
-  }
-  syncGlassTabs(true);
+  if (tabs.contains(document.activeElement)) tabs.querySelector(".active").focus({ preventScroll: true });
+  syncGlass(tabs);
 }
 
 // =========================================================================
@@ -1201,7 +1114,7 @@ function flushExpandQueue() {
   // Finish every layout read before adding or removing buttons.
   const measurements = [];
   for (const story of pendingExpandMeasures) {
-    if (!story.isConnected || story.classList.contains("expanded")) continue;
+    if (!story.isConnected || story.matches(".expanded, .resizing")) continue;
     const summary = story.querySelector(".summary");
     measurements.push([story, summary.scrollHeight > summary.clientHeight + 1]);
   }
@@ -1232,6 +1145,12 @@ function recheckExpandToggle(story) {
   }
 }
 
+// Sampled from the quick GlassAccordion spring (stiffness 545, damping 35).
+// Native height animation keeps a long list off the glass renderer.
+const expandEase = CSS.supports("animation-timing-function", "linear(0, 1)")
+  ? "linear(0, .068, .219, .398, .568, .714, .828, .911, .967, 1.001, 1.02, 1.027, 1.028, 1.025, 1.02, 1.015, 1.011, 1.007, 1.004, 1.002, 1)"
+  : "cubic-bezier(.22, 1, .36, 1)";
+
 function updateExpandToggle(story, clipped) {
   const existing = story.querySelector(".expand-toggle");
   if (!clipped) {
@@ -1245,11 +1164,26 @@ function updateExpandToggle(story, clipped) {
   btn.type = "button";
   btn.textContent = "展开";
   btn.setAttribute("aria-expanded", "false");
+  const summary = story.querySelector(".summary");
+  let motion;
   btn.addEventListener("click", () => {
+    // When reversed mid-flight, start from the actual visible height.
+    const from = summary.offsetHeight;
+    motion?.cancel();
+    story.classList.remove("resizing");
     const expanded = story.classList.toggle("expanded");
     btn.textContent = expanded ? "收起" : "展开";
     btn.setAttribute("aria-expanded", String(expanded));
-    if (!expanded) recheckExpandToggle(story);
+    const to = summary.offsetHeight;
+    const settled = () => {
+      motion = null;
+      story.classList.remove("resizing");
+      if (!expanded) recheckExpandToggle(story);
+    };
+    if (from === to || prefersReducedMotion()) return settled();
+    story.classList.add("resizing");
+    motion = summary.animate({ height: [`${from}px`, `${to}px`] }, { duration: 350, easing: expandEase });
+    motion.onfinish = settled;
   });
 
   // Zhihu: expand in card-stats row
@@ -1392,6 +1326,8 @@ function trapFocus(e) {
 }
 
 function mountOverlay(overlay) {
+  overlay.dataset.glassSkip = "";
+  mountGlass(overlay);
   const background = [...document.querySelectorAll(
     "body > main, body > nav, body > button, .skip-link, .search-bar"
   )].filter((element) => !element.inert);
@@ -1408,31 +1344,31 @@ function unmountOverlay(overlay) {
   previous?.focus({ preventScroll: true });
 }
 
-function dismissSummaryModal() {
-  const modal = summaryState.modal;
-  if (!modal || modal.dataset.closing) return;
+function removeOverlay(overlay) {
+  unmountGlass(overlay);
+  overlay.remove();
+}
 
-  modal.dataset.closing = "true";
-  summaryState.modal = null;
-  summaryState.waiting = false;
-  updateSummaryButton();
-
-  const card = modal.querySelector(".summary-card");
-  modal.inert = true;
-  unmountOverlay(modal);
-  const finish = () => modal.remove();
-
-  // Respect reduced-motion: close immediately when animations are disabled.
-  if (!card || prefersReducedMotion()) {
-    finish();
+function closeOverlay(overlay) {
+  overlay.inert = true;
+  unmountOverlay(overlay);
+  if (prefersReducedMotion()) {
+    removeOverlay(overlay);
     return;
   }
+  overlay.classList.add("is-closing");
+  // Only wait for the panel. The loading indicator inside it can loop.
+  const exit = overlay.querySelector('[data-glass="dialog"]').getAnimations();
+  Promise.allSettled(exit.map((animation) => animation.finished)).then(() => removeOverlay(overlay));
+}
 
-  modal.classList.add("is-closing");
-  card.addEventListener("animationend", (e) => {
-    if (e.animationName === "summary-card-out") finish();
-  }, { once: true });
-  setTimeout(finish, 260);
+function dismissSummaryModal() {
+  const modal = summaryState.modal;
+  if (!modal) return;
+  summaryState.modal = null;
+  // Closing a preview must not cancel a brief still waiting for news.
+  updateSummaryButton();
+  closeOverlay(modal);
 }
 
 /** Format the summary metadata line: generation time + coverage. */
@@ -1469,7 +1405,7 @@ const SUMMARY_SECTIONS = [
 /** Estimate briefing progress from the ordered section headings in the stream. */
 function estimateSummaryProgress() {
   if (summaryState.waiting) return 6;
-  if (!summaryState.loading) return 100;
+  if (!summaryState.loading) return summaryState.text ? 100 : 0;
   const draft = summaryState.draft || "";
   if (!draft.trim()) return 8;
   let last = -1;
@@ -1520,7 +1456,7 @@ function buildSummaryBody() {
   if (summaryState.text) {
     const html = renderSummarySections(summaryState.text);
     const update = moreBriefingItems()
-      ? '<button type="button" class="text-button update-brief">有新内容，更新简报</button>' : "";
+      ? '<button type="button" class="text-button update-brief" data-glass="button">有新内容，更新简报</button>' : "";
     return `${buildSummaryMeta()}${update}<div class="summary-text">${html}</div>
       <div class="summary-note">由 DeepSeek 生成，内容可能有误，请以原文为准。</div>`;
   }
@@ -1587,26 +1523,19 @@ function scheduleSummaryDraft() {
   if (summaryFrame !== null) return;
   summaryFrame = requestAnimationFrame(() => {
     summaryFrame = null;
-    updateSummaryButtonProgress();
-    if (summaryState.modal && summaryState.loading) updateSummaryDraft();
+    if (!summaryState.loading) return;
+    const pct = estimateSummaryProgress();
+    els.summaryButton.style.setProperty("--summary-progress", String(pct));
+    if (summaryState.modal) updateSummaryDraft(pct);
   });
-}
-
-function updateSummaryButtonProgress() {
-  const btn = els.summaryButton;
-  if (!btn) return;
-  const pct = estimateSummaryProgress();
-  btn.style.setProperty("--summary-progress", String(pct));
 }
 
 /** Streaming chunks only grow one text node. Rebuilding the whole brief's
  *  HTML on every frame made the panel stutter as tokens arrived. */
-function updateSummaryDraft() {
+function updateSummaryDraft(pct) {
   const modal = summaryState.modal;
   if (!modal) return;
   const body = modal.querySelector(".summary-card-body");
-  const pct = estimateSummaryProgress();
-  updateSummaryButtonProgress();
   const progress = body.querySelector(".summary-progress");
   const fill = body.querySelector(".summary-progress-fill");
   const pctEl = body.querySelector(".summary-progress-pct");
@@ -1628,14 +1557,16 @@ function refreshModalBody() {
   if (!modal) return;
   const body = modal.querySelector(".summary-card-body");
   const busy = summaryState.waiting || summaryState.loading;
+  unmountGlass(body);
   body.innerHTML = buildSummaryBody();
+  mountGlass(body);
   body.setAttribute("aria-busy", busy);
 }
 
 function buildSummaryModal() {
   if (summaryState.modal) return;
   document.querySelectorAll(".summary-overlay.is-closing").forEach((el) => {
-    el.remove();
+    removeOverlay(el);
   });
 
   const modal = document.createElement("div");
@@ -1646,7 +1577,7 @@ function buildSummaryModal() {
   summaryState.modal = modal;
 
   modal.innerHTML = `
-    <div class="summary-card" id="summary-panel" tabindex="-1">
+    <div class="summary-card" data-glass="dialog" id="summary-panel" tabindex="-1">
       <div class="summary-card-header">
         <h2 class="summary-title" id="summary-title">AI 要闻简报</h2>
       </div>
@@ -1658,7 +1589,6 @@ function buildSummaryModal() {
     else if (e.target.closest(".update-brief")) void startSummaryFetch();
   });
   document.body.appendChild(modal);
-  attachGlassSpotlight(modal.querySelector(".summary-card"));
   mountOverlay(modal);
   modal.querySelector(".summary-card")?.focus({ preventScroll: true });
   updateSummaryButton();
@@ -1667,22 +1597,16 @@ function buildSummaryModal() {
   return modal;
 }
 
-function onSummaryClick() {
-  // The card owns the brief: once generated, one click opens it and another collapses it.
-  // The very first press only starts generating; the button shows the loading state and a progress ring.
+function onSummaryClick({ background = false } = {}) {
   if (summaryState.modal) {
     dismissSummaryModal();
     return;
   }
-  const busy = summaryState.loading || summaryState.waiting;
-  if (!summaryState.text && !busy) {
-    startSummaryFetch();
-    return;
-  }
-  buildSummaryModal();
-  if (!summaryState.text && !busy) {
-    startSummaryFetch();
-  }
+  // The first button press leaves the feed usable. A second press or the
+  // S shortcut opens the card even when the brief is still streaming.
+  const start = !summaryState.text && !summaryState.loading && !summaryState.waiting;
+  if (!background || !start || summaryState.error) buildSummaryModal();
+  if (start) void startSummaryFetch();
 }
 
 function updateSummaryButton() {
@@ -1690,10 +1614,15 @@ function updateSummaryButton() {
   if (!btn) return;
   const busy = summaryState.waiting || summaryState.loading;
   btn.classList.toggle("summary-loading", busy);
-  btn.classList.toggle("summary-done", Boolean(summaryState.text));
+  const done = Boolean(summaryState.text);
+  if (done && !btn.classList.contains("summary-done")) {
+    btn.dataset.pulse = String(Number(btn.dataset.pulse || 0) + 1);
+    syncGlass(btn);
+  }
+  btn.classList.toggle("summary-done", done);
   btn.setAttribute("aria-busy", String(busy));
   btn.setAttribute("aria-expanded", String(Boolean(summaryState.modal)));
-  updateSummaryButtonProgress();
+  btn.style.setProperty("--summary-progress", String(estimateSummaryProgress()));
   const open = Boolean(summaryState.modal);
   const label = summaryState.waiting ? "等待生成…"
     : summaryState.loading ? "生成中…"
@@ -1835,7 +1764,7 @@ function openSearch() {
   searchReturnFocus = document.activeElement;
   state.searchQuery = "";
   els.searchBar.hidden = false;
-  els.searchButton?.setAttribute("aria-expanded", "true");
+  els.searchButton.setAttribute("aria-expanded", "true");
   els.searchInput.value = "";
   els.searchCount.hidden = true;
   els.searchInput.focus();
@@ -1844,7 +1773,7 @@ function openSearch() {
 
 function closeSearch() {
   els.searchBar.hidden = true;
-  els.searchButton?.setAttribute("aria-expanded", "false");
+  els.searchButton.setAttribute("aria-expanded", "false");
   els.searchInput.value = "";
   els.searchCount.hidden = true;
   applySearchFilter();
@@ -1854,7 +1783,21 @@ function closeSearch() {
   searchReturnFocus = null;
 }
 
+function resetSearch() {
+  els.searchInput.value = "";
+  applySearchFilter();
+  els.searchInput.focus();
+}
+
 function applySearchFilter() {
+  const field = els.searchInput.parentElement;
+  const filled = els.searchInput.value.length > 0;
+  if (field.classList.contains("has-value") !== filled) {
+    field.classList.toggle("has-value", filled);
+    els.searchReset.setAttribute("aria-hidden", String(!filled));
+    els.searchReset.tabIndex = filled ? 0 : -1;
+    syncGlass(field);
+  }
   const query = (els.searchInput.value || "").trim().toLowerCase();
   if (!query && !state.searchQuery) {
     restoreSelection();
@@ -1891,7 +1834,8 @@ function applySearchFilter() {
 
 function toggleHelp() {
   const existing = document.querySelector(".kbd-help");
-  if (existing) { unmountOverlay(existing); existing.remove(); return; }
+  if (existing && !existing.inert) { closeOverlay(existing); return; }
+  if (existing) removeOverlay(existing);
   const rows = [
     ["j / k", "本列下一篇 / 上一篇"], ["h / l", "上一列 / 下一列"],
     ["Enter", "打开选中文章"], ["空格", "展开 / 收起选中摘要"],
@@ -1907,11 +1851,11 @@ function toggleHelp() {
   overlay.setAttribute("aria-modal", "true");
   overlay.setAttribute("aria-labelledby", "kbd-title");
   overlay.innerHTML =
-    '<div class="kbd-card">' +
+    '<div class="kbd-card" data-glass="dialog"><div class="kbd-content">' +
     '<div class="kbd-head"><h2 class="kbd-title" id="kbd-title">键盘快捷键</h2>' +
-    '<button class="summary-close" type="button" aria-label="关闭快捷键帮助">' + closeIcon() + '</button></div>' +
+    '<button class="summary-close" data-glass="button" type="button" aria-label="关闭快捷键帮助">' + closeIcon() + '</button></div>' +
     rows.map((r) => `<div class="kbd-row"><kbd>${r[0]}</kbd><span>${r[1]}</span></div>`).join("") +
-    '</div>';
+    '</div></div>';
   const close = overlay.querySelector("button");
   close.addEventListener("click", toggleHelp);
   overlay.addEventListener("click", (event) => {
@@ -1925,7 +1869,7 @@ function toggleHelp() {
 function handleVimKey(e) {
   if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key;
-  const help = document.querySelector(".kbd-help");
+  const help = document.querySelector(".kbd-help:not(.is-closing)");
 
   if (k === "Escape") {
     if (help) toggleHelp();
@@ -2075,17 +2019,18 @@ function bindEvents() {
   bindReadingSettings();
 
   // AI Summary button
-  els.summaryButton.addEventListener("click", onSummaryClick);
+  els.summaryButton.addEventListener("click", () => onSummaryClick({ background: true }));
   els.retryFeed.addEventListener("click", () => loadFeed());
 
   // Search
+  els.searchButton.addEventListener("click", () => {
+    if (els.searchBar.hidden) openSearch();
+    else closeSearch();
+  });
   els.searchInput.addEventListener("input", applySearchFilter);
   els.searchClose.addEventListener("click", closeSearch);
-  els.clearSearch.addEventListener("click", () => {
-    els.searchInput.value = "";
-    applySearchFilter();
-    els.searchInput.focus();
-  });
+  els.searchReset.addEventListener("click", resetSearch);
+  els.clearSearch.addEventListener("click", resetSearch);
 
   // Keyboard
   document.addEventListener("keydown", handleVimKey);
@@ -2125,13 +2070,11 @@ function stopLastUpdatedTimer() {
 
 export function init() {
   cacheElements();
-  attachGlassSpotlight(els.categoryTabs);
-  attachGlassSpotlight(els.searchBar);
-  attachGlassSpotlight(els.summaryButton);
   setupApiBridge();
   bindEvents();
   applyTheme();
   applyReadingSize();
   startLastUpdatedTimer();
   loadFeed();
+  initGlass(els.feed);
 }
