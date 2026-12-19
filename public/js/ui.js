@@ -1584,11 +1584,19 @@ function renderSummarySections(text) {
 let summaryFrame = null;
 
 function scheduleSummaryDraft() {
-  if (!summaryState.modal || summaryFrame !== null) return;
+  if (summaryFrame !== null) return;
   summaryFrame = requestAnimationFrame(() => {
     summaryFrame = null;
-    if (summaryState.loading) updateSummaryDraft();
+    updateSummaryButtonProgress();
+    if (summaryState.modal && summaryState.loading) updateSummaryDraft();
   });
+}
+
+function updateSummaryButtonProgress() {
+  const btn = els.summaryButton;
+  if (!btn) return;
+  const pct = estimateSummaryProgress();
+  btn.style.setProperty("--summary-progress", String(pct));
 }
 
 /** Streaming chunks only grow one text node. Rebuilding the whole brief's
@@ -1598,6 +1606,7 @@ function updateSummaryDraft() {
   if (!modal) return;
   const body = modal.querySelector(".summary-card-body");
   const pct = estimateSummaryProgress();
+  updateSummaryButtonProgress();
   const progress = body.querySelector(".summary-progress");
   const fill = body.querySelector(".summary-progress-fill");
   const pctEl = body.querySelector(".summary-progress-pct");
@@ -1659,14 +1668,19 @@ function buildSummaryModal() {
 }
 
 function onSummaryClick() {
-  // The floating button owns the brief: one click opens it (and starts
-  // generating when needed), another click collapses it.
+  // The card owns the brief: once generated, one click opens it and another collapses it.
+  // The very first press only starts generating; the button shows the loading state and a progress ring.
   if (summaryState.modal) {
     dismissSummaryModal();
     return;
   }
+  const busy = summaryState.loading || summaryState.waiting;
+  if (!summaryState.text && !busy) {
+    startSummaryFetch();
+    return;
+  }
   buildSummaryModal();
-  if (!summaryState.text && !summaryState.loading && !summaryState.waiting) {
+  if (!summaryState.text && !busy) {
     startSummaryFetch();
   }
 }
@@ -1679,6 +1693,7 @@ function updateSummaryButton() {
   btn.classList.toggle("summary-done", Boolean(summaryState.text));
   btn.setAttribute("aria-busy", String(busy));
   btn.setAttribute("aria-expanded", String(Boolean(summaryState.modal)));
+  updateSummaryButtonProgress();
   const open = Boolean(summaryState.modal);
   const label = summaryState.waiting ? "等待生成…"
     : summaryState.loading ? "生成中…"

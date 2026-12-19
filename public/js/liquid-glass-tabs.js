@@ -375,7 +375,12 @@ function initTabs(root) {
     const t = engine.resolveColor(getComputedStyle(root).backgroundColor);
     track = [lerp(s[0], t[0], t[3]), lerp(s[1], t[1], t[3]), lerp(s[2], t[2], t[3])];
     const st = getComputedStyle(el);
-    if (!active) selectedColor = st.color;
+    if (!active) {
+      const hadTravel = 'glassTraveling' in root.dataset;
+      if (hadTravel) delete root.dataset.glassTraveling;
+      selectedColor = getComputedStyle(el).color;
+      if (hadTravel) root.dataset.glassTraveling = '';
+    }
     let r = cornerOf(hl, b.width, b.height);
     if (st.overflowX !== 'visible' || st.overflowY !== 'visible') r = Math.max(r, cornerOf(el, b.width, b.height));
     const w = b.width;
@@ -405,6 +410,9 @@ function initTabs(root) {
     selectedColor = keepColor;
     start();
     target = next;
+    // Hide the flat highlight and mute the selected label at once, so the lens draws in without a flash.
+    root.dataset.glassMoving = '';
+    root.dataset.glassTraveling = '';
     engine.wake();
   };
   syncRef = sync;

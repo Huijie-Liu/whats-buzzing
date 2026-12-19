@@ -2464,3 +2464,50 @@ body.theme-dark .summary-deep {
     backdrop-filter: none !important;
   }
 }
+
+
+/* AI brief button: generation progress ring (first press stays quiet) */
+.summary-fab svg.summary-ring {
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  display: block;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  max-width: none;
+  pointer-events: none;
+  opacity: 0;
+  overflow: visible;
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+  transition: none;
+}
+.summary-fab.summary-loading svg.summary-ring { opacity: 1; }
+.summary-fab svg.summary-ring .summary-ring-track {
+  fill: none;
+  stroke: rgba(125, 145, 175, 0.24);
+  stroke-width: 3;
+}
+.summary-fab svg.summary-ring .summary-ring-progress {
+  fill: none;
+  stroke: #e8962e;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: calc(100 - var(--summary-progress, 0));
+  transition: stroke-dashoffset 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+body.theme-dark .summary-fab svg.summary-ring .summary-ring-progress { stroke: #ffd27d; }
+@media (prefers-reduced-motion: reduce) {
+  .summary-fab svg.summary-ring,
+  .summary-fab svg.summary-ring .summary-ring-progress { transition: none; }
+}
+
+/* Tabs: color change is cut by the traveling lens, and settles softly */
+.category-tabs.has-glass-lens .category-tab {
+  transition: color 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.category-tabs.has-glass-lens[data-glass-traveling] .category-tab.active {
+  color: var(--muted);
+}
+.category-tab-highlight { transition: none; }

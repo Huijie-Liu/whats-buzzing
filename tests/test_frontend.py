@@ -653,8 +653,8 @@ class FrontendTests(unittest.TestCase):
         text = self._page.locator("#lastUpdated").text_content() or ""
         self.assertIn("更新于", text)
 
-    def test_summary_floating_panel_opens_on_first_click(self):
-        """The floating button opens the brief immediately; generation streams in place."""
+    def test_summary_first_click_quiet_then_opens_card(self):
+        """The first click only starts generation with a ring; the card opens once the brief is ready."""
         self._page.add_init_script("""
             const originalFetch = window.fetch.bind(window);
             const waitForSummary = new Promise((resolve) => { window.releaseSummary = resolve; });
@@ -665,13 +665,18 @@ class FrontendTests(unittest.TestCase):
         """)
         self._go()
         self._page.locator("#summaryButton").click()
-        self._page.wait_for_selector(".summary-overlay", timeout=5000)
-        self.assertEqual(self._page.locator("#summaryButton").get_attribute("aria-expanded"), "true")
-        self.assertTrue(self._page.locator("#summaryButton.summary-loading").count())
+        self._page.wait_for_selector("#summaryButton.summary-loading", timeout=5000)
+        self.assertEqual(self._page.locator(".summary-overlay").count(), 0)
+        self.assertEqual(self._page.locator("#summaryButton").get_attribute("aria-expanded"), "false")
         self.assertEqual(self._page.locator(".summary-button-label").text_content(), "生成中…")
+        ring = self._page.locator(".summary-ring")
+        self.assertEqual(ring.evaluate("el => getComputedStyle(el).opacity"), "1")
         self._page.evaluate("window.releaseSummary()")
         self._page.wait_for_selector("#summaryButton.summary-done", timeout=10000)
-        self._page.wait_for_selector(".summary-overview", timeout=10000)
+        self.assertEqual(self._page.locator(".summary-overlay").count(), 0)
+        self._page.locator("#summaryButton").click()
+        self._page.wait_for_selector(".summary-overview", timeout=5000)
+        self.assertEqual(self._page.locator("#summaryButton").get_attribute("aria-expanded"), "true")
         self.assertTrue(self._page.locator(".summary-deep").is_visible())
         meta = self._page.locator(".summary-meta").first.text_content() or ""
         self.assertIn("基于 3 条新闻", meta)
