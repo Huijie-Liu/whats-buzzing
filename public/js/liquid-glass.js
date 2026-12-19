@@ -298,7 +298,8 @@ function attach(host) {
     ctx,
     dirty: true,
     visible: true,
-    button: !isCard,
+    button: false,
+    choices: false,
     pull: false,
     grow: 1,
     step: (dt, still) => {
@@ -413,14 +414,15 @@ function scan() {
 
 export function initLiquidGlass() {
   if (observed || isDisabledByPreference()) return;
-  // Tone the press flash / pointer light down: the kit's default glow is very bright on controls.
-  GLOW.amount = 1.05;
-  GLOW.stack = 1.5;
-  GLOW.select = 0.22;
-  GLOW.halo = 0.12;
-  LIGHT.strength = 0.16;
-  LIGHT.strengthDark = 0.1;
-  LIGHT.press = 0.6;
+  // No press flash / pointer light at all: the kit's click glow reads as a distracting white flare.
+  GLOW.amount = 0;
+  GLOW.stack = 0;
+  GLOW.select = 0;
+  GLOW.halo = 0;
+  LIGHT.on = false;
+  LIGHT.strength = 0;
+  LIGHT.strengthDark = 0;
+  LIGHT.press = 0;
   try {
     engine = getGlassEngine();
   } catch {
