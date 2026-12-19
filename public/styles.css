@@ -2309,3 +2309,7 @@ body.theme-dark {
 .summary-fab.lg-host[data-lg-ready]:active {
   transform: none !important;
 }
+
+.summary-fab.lg-host[data-lg-ready] svg {
+  filter: drop-shadow(0 1px 1.5px rgba(120, 70, 0, 0.22));
+}

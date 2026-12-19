@@ -273,6 +273,31 @@ function attach(host) {
     }
 
     // No rim mirror picture: clear glass keeps its own rim light and specular, without copying neighbours.
+    if (cfg.label === 'fab') {
+      // The floating brief button sits alone over the page: give its glass a clearer edge and weight.
+      return {
+        ...common,
+        shadow: 0.26 * lerp(0.75, 1, clamp(press.x)),
+        shadowSoftness: 30,
+        shadowOffset: 12,
+        strength: 1,
+        border: [1, 1, 1],
+        borderAlpha: themeDark ? 0.38 : 0.82,
+        borderWidth: 1.1,
+        outline: { color: [0, 0, 0], alpha: themeDark ? 0.38 : 0.14, width: 1 },
+        tune: { mirror: 0, rim: 1.15, inner: 1, caustic: 1.1, reflection: 1.05 },
+        refraction: {
+          paint: snapshot,
+          refract: 44 * clamp(1 - press.x * 0.1, 0.75, 1.1),
+          magnify: 0,
+          dispersion: 0.12,
+          blurCenter: 0.35,
+          blurEdge: 2.2,
+          frost: 0.72,
+          blur: 0,
+        },
+      };
+    }
     return {
       ...common,
       shadow: 0.12 * lerp(0.55, 1, clamp(press.x)),
