@@ -1,7 +1,8 @@
-// Glass tabs lens — port of GlassLens from bilalgursen/liquid-glass (MIT).
-// The selected pill becomes a WebGL2 glass lens that swells into clear glass while it
-// travels, bends and magnifies the labels it passes, drags under the pointer, and
-// settles back into the flat highlight. Falls back to the CSS glider without WebGL2.
+// Glass tabs lens — adapted from GlassLens in bilalgursen/liquid-glass (MIT).
+// The selected pill becomes a WebGL2 frosted-glass lens that swells while it travels
+// between tabs, follows the pointer with spring physics and settles back into the flat
+// highlight. The lens sits behind the labels: DOM text and icons stay crisp (no doubled
+// or mirrored text), and only the glass body moves.
 
 import {
   SPRINGS,
@@ -11,107 +12,24 @@ import {
   stepSpring,
   surfaceColorOf,
 } from './vendor/liquid-glass-engine.js';
+import { drawDom } from './vendor/liquid-glass-snapshot.js';
 
 const OPTION_UNITS = 80;
 const OPTICS = (OPTION_UNITS * 1.35) / 120;
-const TRAVEL_W = 0.12;
-const TRAVEL_H = 0.35;
+const TRAVEL_W = 0.14;
+const TRAVEL_H = 0.18;
 const HOLD = 100;
 const GRACE = 80;
 
 let engine = null;
 let rootEl = null;
 let syncRef = null;
+let refreshColorsRef = null;
 let initialized = false;
 
 function cornerOf(el, w, h) {
   const v = getComputedStyle(el).borderTopLeftRadius;
   return v.endsWith('%') ? (Math.min(w, h) * parseFloat(v)) / 100 : parseFloat(v) || 0;
-}
-
-const svgCache = new WeakMap();
-
-function drawSvg(ctx, el, color, x, y, w, h, redraw) {
-  let byColor = svgCache.get(el);
-  if (!byColor) svgCache.set(el, (byColor = new Map()));
-  let img = byColor.get(color);
-  if (!img) {
-    const clone = el.cloneNode(true);
-    clone.removeAttribute('class');
-    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-    clone.setAttribute('width', String(w));
-    clone.setAttribute('height', String(h));
-    clone.style.color = color;
-    img = new Image();
-    img.onload = redraw;
-    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(clone))}`;
-    byColor.set(color, img);
-  } else if (!img.getAttribute('data-hooked')) {
-    img.addEventListener('load', redraw, { once: true });
-  }
-  img.setAttribute('data-hooked', '1');
-  if (img.complete && img.naturalWidth) ctx.drawImage(img, x, y, w, h);
-}
-
-const visibleColor = (c) => !!c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c) && !/\/\s*0\)$/.test(c);
-
-function paintOptions(back, front, root, selectedColor, through, redraw) {
-  const o = root.getBoundingClientRect();
-  const walk = (el) => {
-    if (el instanceof HTMLCanvasElement || el.hasAttribute('data-lg-highlight') || el.classList.contains('category-glider')) return;
-    const st = getComputedStyle(el);
-    if (st.display === 'none' || st.visibility === 'hidden') return;
-    const r = el.getBoundingClientRect();
-    const x = r.left - o.left;
-    const y = r.top - o.top;
-    if (el instanceof SVGSVGElement) {
-      if (r.width < 1 || r.height < 1) return;
-      drawSvg(back, el, through(st.color), x, y, r.width, r.height, redraw);
-      drawSvg(front, el, selectedColor, x, y, r.width, r.height, redraw);
-      return;
-    }
-    if (st.display !== 'contents' && r.width > 1 && r.height > 1) {
-      const radius = Math.min(parseFloat(st.borderTopLeftRadius) || 0, r.width / 2, r.height / 2);
-      if (visibleColor(st.backgroundColor)) {
-        back.beginPath();
-        back.roundRect(x, y, r.width, r.height, radius);
-        back.fillStyle = st.backgroundColor;
-        back.fill();
-      }
-      const bw = parseFloat(st.borderTopWidth) || 0;
-      if (bw > 0 && st.borderTopStyle !== 'none' && visibleColor(st.borderTopColor)) {
-        back.beginPath();
-        back.roundRect(x + bw / 2, y + bw / 2, r.width - bw, r.height - bw, Math.max(0, radius - bw / 2));
-        back.lineWidth = bw;
-        back.strokeStyle = st.borderTopColor;
-        back.stroke();
-      }
-    }
-    for (const n of el.childNodes) {
-      if (n instanceof Element) walk(n);
-      else if (n.nodeType === Node.TEXT_NODE && n.textContent?.trim()) {
-        const range = document.createRange();
-        range.selectNodeContents(n);
-        const m = range.getBoundingClientRect();
-        if (m.width < 1) continue;
-        const raw = n.textContent.trim();
-        const text = st.textTransform === 'uppercase' ? raw.toLocaleUpperCase()
-          : st.textTransform === 'lowercase' ? raw.toLocaleLowerCase() : raw;
-        for (const [ctx, color] of [[back, through(st.color)], [front, selectedColor]]) {
-          ctx.font = `${st.fontStyle} ${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;
-          try { ctx.letterSpacing = st.letterSpacing === 'normal' ? '0px' : st.letterSpacing; } catch { /* older engines */ }
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'alphabetic';
-          const mt = ctx.measureText(text);
-          const ascent = mt.fontBoundingBoxAscent ?? mt.actualBoundingBoxAscent ?? parseFloat(st.fontSize) * 0.8;
-          const descent = mt.fontBoundingBoxDescent ?? mt.actualBoundingBoxDescent ?? parseFloat(st.fontSize) * 0.2;
-          ctx.fillStyle = color;
-          ctx.fillText(text, m.left - o.left, m.top - o.top + (m.height - ascent - descent) / 2 + ascent);
-        }
-      }
-    }
-  };
-  walk(root);
 }
 
 function initTabs(root) {
@@ -129,7 +47,7 @@ function initTabs(root) {
   canvas.className = 'lg-lens-canvas';
   canvas.setAttribute('aria-hidden', 'true');
   canvas.style.position = 'absolute';
-  canvas.style.zIndex = '30';
+  canvas.style.zIndex = '1';
   canvas.style.maxWidth = 'none';
   canvas.style.pointerEvents = 'none';
   canvas.style.width = '0';
@@ -154,22 +72,8 @@ function initTabs(root) {
   let holdTimer = 0;
   let graceTimer = 0;
   let fade = null;
-  let color = [0, 0, 0];
+  let color = [1, 1, 1];
   let surface = [1, 1, 1];
-  let selectedColor = 'white';
-  let track = [1, 1, 1];
-
-  const luminance = (c) => {
-    const [r, g, b] = c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const reads = (css) => {
-    const c = engine.resolveColor(css);
-    const a = luminance([0, 1, 2].map((i) => lerp(track[i], c[i], c[3])));
-    const b = luminance(track);
-    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-  };
-  const through = (own) => (reads(selectedColor) >= reads(own) ? selectedColor : own);
 
   const mx = { x: 0, v: 0 };
   const my = { x: 0, v: 0 };
@@ -217,6 +121,22 @@ function initTabs(root) {
     return best;
   };
   const activeHighlight = () => root.querySelector('.category-tab.active .category-tab-highlight');
+  const readColors = () => {
+    const hl = activeHighlight();
+    if (hl) {
+      const c = engine.resolveColor(getComputedStyle(hl).backgroundColor);
+      color = [c[0], c[1], c[2]];
+    }
+    const s = engine.resolveColor(surfaceColorOf(root.parentElement));
+    surface = [s[0], s[1], s[2]];
+  };
+  refreshColorsRef = () => {
+    readColors();
+    if (active) {
+      view.dirty = true;
+      engine.wake();
+    }
+  };
   const stop = () => {
     active = false;
     press.x = press.v = 0;
@@ -228,19 +148,17 @@ function initTabs(root) {
     if (target) place(target);
     delete root.dataset.glassMoving;
     delete root.dataset.glassTraveling;
+    root.querySelectorAll('.category-tab').forEach((tab) => tab.style.removeProperty('--lens'));
     view.dirty = true;
     engine.wake();
-    setTimeout(() => {
-      const el = activeHighlight()?.parentElement;
-      if (!active && el) selectedColor = getComputedStyle(el).color;
-    }, 400);
   };
-  let wasTraveling = false;
   const start = () => {
     if (active || !target) return;
     place(target);
     active = true;
   };
+
+  const skip = (el) => el.hasAttribute('data-lg-host') || el.hasAttribute('data-lg-skip');
 
   const view = {
     canvas,
@@ -254,13 +172,19 @@ function initTabs(root) {
       if (still) { stop(); return false; }
       let goal = target;
       const dragging = dragX !== null || dragY !== null;
+      const all = options();
       if (dragging) {
-        const all = options();
         const px = dragX ?? mx.x;
         const py = dragY ?? my.x;
         const near = nearest(px, py, all);
         if (near && all.length) goal = clampGoal(px, py, all, near, target.r);
       } else if (apart) goal = { x: mx.x, y: my.x, w: mw.x, h: mh.x, r: target.r };
+      // The tab under the glass bubbles up a little: labels and icons stay crisp DOM and spring with it.
+      for (const o of all) {
+        const d = Math.abs(mx.x - o.x) / Math.max(o.w, 1);
+        const bump = clamp(1 - d * 1.15, 0, 1);
+        o.el.style.setProperty('--lens', (bump * bump * (3 - 2 * bump)).toFixed(3));
+      }
       const spring = dragging ? SPRINGS.drag : SPRINGS.slide;
       const a = stepSpring(mx, goal.x, spring, dt);
       const b = stepSpring(my, goal.y, spring, dt);
@@ -268,8 +192,6 @@ function initTabs(root) {
       const d = stepSpring(mh, goal.h, spring, dt);
       const f = goal.r !== null && stepSpring(mr, goal.r, spring, dt);
       const traveling = !dragging && Math.hypot(mx.x - goal.x, my.x - goal.y) > (vertical ? target.h : target.w) * 0.06;
-      if (wasTraveling && !traveling && !pressed && !apart && !leaving) engine.light(view, { brief: true });
-      wasTraveling = traveling;
       const open = pressed || traveling || apart;
       if (!open || leaving) delete root.dataset.glassTraveling;
       else if ('glassMoving' in root.dataset) root.dataset.glassTraveling = '';
@@ -277,7 +199,7 @@ function initTabs(root) {
       const g = stepSpring(bud, leaving ? 0 : 1, SPRINGS.press, dt);
       if (leaving && bud.x < 0.02) { stop(); return false; }
       const moving = a || b || c || d || e || f || g;
-      if (!moving && !pressed && !apart && !engine.lit(view)) stop();
+      if (!moving && !pressed && !apart) stop();
       return moving;
     },
     lens: () => {
@@ -286,24 +208,26 @@ function initTabs(root) {
       if (s < 0.02) return null;
       const p = clamp(press.x, -0.12, 1.15);
       const pc = clamp(press.x);
-      const frost = 1 - pc;
-      const padX = 16;
+      const padX = 14;
       const tall = Math.max(target.h, mh.x);
-      const padTop = Math.round(tall * 0.3 + 6);
-      const padBottom = Math.round(tall * 1.1 + 8);
+      const padTop = Math.round(tall * 0.18 + 4);
+      const padBottom = Math.round(tall * 0.42 + 10);
       const box = root.getBoundingClientRect();
-      const unit = (mh.x / OPTION_UNITS) * s;
+      const unit = (mh.x / OPTION_UNITS) * OPTICS;
       const swell = 1 + TRAVEL_H * p;
       const hx = (mw.x / 2) * (1 + TRAVEL_W * p) * s;
       const hy = (mh.x / 2) * swell * s;
-      const bevel = lerp(OPTION_UNITS * 0.42, 62 * OPTICS, pc);
+      const bevel = lerp(OPTION_UNITS * 0.34, 28, pc);
       const pill = target.r === null;
       const radius = pill ? 999 : Math.min(mr.x * swell * s, hx, hy);
+      const themeDark = document.body.classList.contains('theme-dark');
+      const width = root.offsetWidth + 2 * padX;
+      const height = root.offsetHeight + padTop + padBottom;
       return {
         left: -padX - root.clientLeft,
         top: -padTop - root.clientTop,
-        width: root.offsetWidth + 2 * padX,
-        height: root.offsetHeight + padTop + padBottom,
+        width,
+        height,
         unit,
         cx: padX + mx.x,
         cy: padTop + my.x,
@@ -314,31 +238,40 @@ function initTabs(root) {
         bevel: pill ? bevel : Math.min(bevel, (radius / unit) * 1.2),
         band: pill ? undefined : bevel * 0.35,
         shadow: 0.12 * lerp(0.55, 1, pc),
-        shadowSoftness: 34 * OPTICS * lerp(0.6, 1, pc),
-        shadowOffset: 22 * OPTICS * lerp(0.5, 1, pc),
+        shadowSoftness: 18 * lerp(0.6, 1, pc),
+        shadowOffset: 8 * lerp(0.5, 1, pc),
         strength: pc,
         color,
         surface,
-        edgeClear: 0,
+        edgeClear: 0.2,
         refraction: {
-          paint: (back, front) => {
+          paint: (back) => {
+            const r = root.getBoundingClientRect();
             back.save();
-            front.save();
-            back.translate(padX, padTop);
-            front.translate(padX, padTop);
-            paintOptions(back, front, root, selectedColor, through, () => {
-              view.dirty = true;
-              engine.wake();
+            drawDom(back, document.body, {
+              origin: { left: r.left - padX, top: r.top - padTop },
+              region: {
+                left: r.left - padX,
+                top: r.top - padTop,
+                right: r.right + padX,
+                bottom: r.bottom + padBottom,
+              },
+              skip,
+              onStale: () => {
+                view.dirty = true;
+                engine.wake();
+              },
             });
             back.restore();
-            front.restore();
           },
-          refract: lerp(6, 37, pc) * OPTICS * lerp(0.06, 1, pc),
-          magnify: 0.12 * pc,
-          dispersion: 0.12 * pc,
-          blurCenter: lerp(0.35, 4, frost),
-          blurEdge: lerp(2.2, 4, frost),
-          frost,
+          refract: lerp(2, 12, pc) * OPTICS,
+          magnify: 0,
+          dispersion: 0,
+          blurCenter: 2.2,
+          blurEdge: 2.6,
+          frost: themeDark ? lerp(0.88, 0.76, pc) : lerp(0.9, 0.78, pc),
+          blur: lerp(10, 14, pc),
+          blurMix: 1,
         },
         cursorLight: true,
         pointerLight: true,
@@ -368,28 +301,15 @@ function initTabs(root) {
     const a = root.getBoundingClientRect();
     const b = el.getBoundingClientRect();
     if (b.width < 2 || b.height < 2) return null;
-    const c = engine.resolveColor(getComputedStyle(hl).backgroundColor);
-    color = [c[0], c[1], c[2]];
-    const s = engine.resolveColor(surfaceColorOf(root.parentElement));
-    surface = [s[0], s[1], s[2]];
-    const t = engine.resolveColor(getComputedStyle(root).backgroundColor);
-    track = [lerp(s[0], t[0], t[3]), lerp(s[1], t[1], t[3]), lerp(s[2], t[2], t[3])];
+    readColors();
     const st = getComputedStyle(el);
-    if (!active) {
-      const hadTravel = 'glassTraveling' in root.dataset;
-      if (hadTravel) delete root.dataset.glassTraveling;
-      selectedColor = getComputedStyle(el).color;
-      if (hadTravel) root.dataset.glassTraveling = '';
-    }
     let r = cornerOf(hl, b.width, b.height);
     if (st.overflowX !== 'visible' || st.overflowY !== 'visible') r = Math.max(r, cornerOf(el, b.width, b.height));
     const w = b.width;
     const h = b.height;
     return { x: b.left - a.left + w / 2, y: b.top - a.top + h / 2, w, h, r: r >= Math.min(w, h) / 2 - 0.5 ? null : r };
   };
-
   const sync = (slide) => {
-    const keepColor = selectedColor;
     const old = target;
     const next = measure();
     const same = !!next && !!old
@@ -407,10 +327,8 @@ function initTabs(root) {
       if (active && !pressed) stop();
       return;
     }
-    selectedColor = keepColor;
     start();
     target = next;
-    // Hide the flat highlight and mute the selected label at once, so the lens draws in without a flash.
     root.dataset.glassMoving = '';
     root.dataset.glassTraveling = '';
     engine.wake();
@@ -521,6 +439,8 @@ function initTabs(root) {
     else { view.dirty = true; engine.wake(); }
   });
   ro.observe(root);
+  const themeObserver = new MutationObserver(() => refreshColorsRef?.());
+  themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   engine.add(view);
 
   rootEl = root;

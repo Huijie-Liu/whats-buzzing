@@ -2391,7 +2391,7 @@ body.theme-dark .category-tab-highlight {
     filter: none;
   }
 }
-.category-tabs.has-glass-lens .category-tab.active { --lens: 0; }
+.category-tabs.has-glass-lens .category-tab.active { --lens: 0.45; }
 
 
 /* =========================================================================
@@ -2521,4 +2521,17 @@ body.theme-dark .summary-fab svg.summary-ring .summary-ring-progress { stroke: #
 .summary-card-body {
   overscroll-behavior: contain;
   touch-action: pan-y;
+}
+
+
+/* The tabs lens is a glass body behind the labels: text and icons stay crisp above it. */
+.category-tabs.has-glass-lens .category-tab > .category-icon,
+.category-tabs.has-glass-lens .category-tab > .category-tab-label { z-index: 2; }
+.category-tabs.has-glass-lens[data-glass-traveling] .category-tab.active { color: var(--accent-ink); }
+.category-tabs.has-glass-lens .category-tab-highlight { z-index: 0; }
+
+.category-tabs.has-glass-lens .category-tab > .category-icon,
+.category-tabs.has-glass-lens .category-tab > .category-tab-label {
+  transition-duration: 140ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }

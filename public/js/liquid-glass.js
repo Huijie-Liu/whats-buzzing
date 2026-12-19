@@ -300,6 +300,27 @@ function attach(host) {
         },
       };
     }
+    if (cfg.label === 'dock') {
+      // Frosted dock: softened backdrop keeps feed text from showing through the tabs.
+      return {
+        ...common,
+        shadow: 0.16 * lerp(0.7, 1, clamp(press.x)),
+        shadowSoftness: 26,
+        shadowOffset: 14,
+        strength: 1,
+        tune: { mirror: 0, rim: 1.05 },
+        refraction: {
+          paint: snapshot,
+          refract: 26,
+          magnify: 0,
+          dispersion: 0.05,
+          blurCenter: 1.8,
+          blurEdge: 2.4,
+          frost: 0.74,
+          blur: 10,
+        },
+      };
+    }
     return {
       ...common,
       shadow: 0.12 * lerp(0.55, 1, clamp(press.x)),
