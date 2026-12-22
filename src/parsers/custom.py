@@ -1,4 +1,4 @@
-"""Custom (non-feed) source fetchers: HN, Zhihu, Hupu."""
+"""Custom (non-feed) source fetchers: HN, Zhihu, CLS, Hupu."""
 
 import json
 import re
@@ -141,6 +141,66 @@ def fetch_zhihu(source_key):
 
     target = meta.get("story_limit", 20)
     return source_payload(source_key, items[:target], iso_now())
+
+
+# =========================================================================
+# 财联社电报
+# =========================================================================
+
+def fetch_cls(source_key):
+    meta = SOURCES[source_key]
+    raw = fetch_url(
+        "https://www.cls.cn/api/cache?name=telegraph", "application/json",
+        {"Referer": meta["home"], "Accept-Language": "zh-CN,zh;q=0.9"},
+    )
+    data = json.loads(raw.decode("utf-8"))
+    if data.get("errno") != 0:
+        raise RuntimeError("财联社电报接口返回错误")
+
+    items = []
+    for entry in (data.get("data") or {}).get("roll_data") or []:
+        if entry.get("is_fad") or entry.get("type") != -1:
+            continue
+        item_id = str(entry.get("id") or "")
+        timestamp = entry.get("ctime")
+        if not item_id.isdigit() or not isinstance(timestamp, (int, float)) or timestamp <= 0:
+            continue
+
+        title = clean_html(entry.get("title") or "")
+        summary = clean_html(entry.get("brief") or entry.get("content") or "")
+        if title and summary.startswith(f"【{title}】"):
+            summary = summary[len(title) + 2:].strip()
+        summary = re.sub(r"^财联社\d{1,2}月\d{1,2}日电[，,：:\s]*", "", summary)
+        if not title:
+            first_sentence = re.split(r"(?<=[。！？])", summary, maxsplit=1)[0]
+            title = first_sentence.rstrip("。")
+            if len(title) > 90:
+                title = title[:90] + "…"
+            else:
+                summary = summary[len(first_sentence):].strip()
+        if not title:
+            continue
+        if summary.rstrip("。") == title.rstrip("。"):
+            summary = ""
+
+        categories = [subject.get("subject_name", "") for subject in entry.get("subjects") or []]
+        images = entry.get("images") or []
+        items.append(make_item(
+            source_key, meta,
+            title=title,
+            summary=summary,
+            url=f"https://www.cls.cn/detail/{item_id}",
+            item_id=item_id,
+            published_at=datetime.fromtimestamp(timestamp, timezone.utc).isoformat(),
+            image=next((image for image in images if isinstance(image, str) and image.startswith("https://")), ""),
+            categories=categories,
+            section=next((category for category in categories if category), "电报"),
+        ))
+
+    if not items:
+        raise RuntimeError("财联社电报暂无有效条目")
+    items.sort(key=lambda item: item["publishedAt"], reverse=True)
+    return source_payload(source_key, items, items[0]["publishedAt"])
 
 
 # =========================================================================

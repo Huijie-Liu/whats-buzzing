@@ -124,6 +124,15 @@ SOURCES = {
             "https://feeds.bloomberg.com/pursuits/news.rss": "生活",
         },
     },
+    "cls": {
+        "label": "财联社",
+        "short": "财联社",
+        "kind": "cls",
+        "home": "https://www.cls.cn/telegraph",
+        "accent": "#d92c38",
+        "category": "business",
+        "story_limit": 20,
+    },
     "guardian": {
         "label": "卫报",
         "short": "Guardian",
@@ -338,7 +347,7 @@ SOURCES = {
 
 # Sources whose content is already Chinese — skip translation entirely.
 NON_TRANSLATABLE_SOURCES = {
-    "zhihu", "google_zh", "linux_do", "linux_do_top",
+    "zhihu", "google_zh", "linux_do", "linux_do_top", "cls",
     "hupu_nba", "hupu_soccer", "hupu_lol",
 }
 

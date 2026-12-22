@@ -28,6 +28,7 @@ export const SOURCES = [
   { key: "atlantic",   label: "大西洋周刊",     accent: "#111111", group: "general",  persona: "paper",      mark: "A",    tagline: "值得慢读的观念" },
   { key: "newyorker",  label: "纽约客",         accent: "#e60000", group: "general",  persona: "paper",      mark: "N",    tagline: "故事、评论与现场" },
   { key: "bloomberg",  label: "彭博社",         accent: "#0068ff", group: "business", persona: "wire",       mark: "B",    tagline: "市场与资本的温度" },
+  { key: "cls",        label: "财联社",         accent: "#d92c38", group: "business", persona: "wire",       mark: "财",   tagline: "实时财经电报" },
   { key: "economist",  label: "经济学人",       accent: "#d71920", group: "business", persona: "paper",      mark: "E",    tagline: "全球政经深度分析" },
   { key: "verge",      label: "The Verge",      accent: "#e2127a", group: "tech",     persona: "tech",       mark: "V",    tagline: "科技与文化的交汇" },
   { key: "mit_tech",   label: "MIT 科技评论",   accent: "#ff5a00", group: "tech",     persona: "paper",      mark: "MIT",  tagline: "技术如何改变世界" },
@@ -132,7 +133,7 @@ export function sourceCount(sourceKey) {
 // so a missing config never breaks the page.
 const _cfg = (window.__WHATS_BUZZING_CONFIG__ || {});
 const NON_TRANSLATABLE_SOURCES = new Set(
-  _cfg.nonTranslatableSources || ["zhihu", "google_zh", "linux_do", "linux_do_top", "hupu_nba", "hupu_soccer", "hupu_lol"]
+  _cfg.nonTranslatableSources || ["zhihu", "google_zh", "linux_do", "linux_do_top", "hupu_nba", "hupu_soccer", "hupu_lol", "cls"]
 );
 
 export function shouldTranslateSource(sourceKey) {

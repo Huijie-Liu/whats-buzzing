@@ -653,6 +653,33 @@ class SummaryFilterTests(unittest.TestCase):
         self.assertNotIn("pro", ai.SUMMARY_MODEL.lower())
 
 
+class CLSTests(unittest.TestCase):
+    def test_titled_and_untitled_telegraphs(self):
+        from unittest.mock import patch
+        from src.parsers.custom import fetch_cls
+
+        payload = {"errno": 0, "data": {"roll_data": [
+            {"id": 101, "type": -1, "ctime": 1700000000, "title": "",
+             "brief": "财联社11月15日电，现货黄金上涨。"},
+            {"id": 102, "type": -1, "ctime": 1700000100, "title": "市场动态",
+             "brief": "【市场动态】财联社11月15日电，交易活跃。",
+             "images": ["https://image.cls.cn/news.jpg"],
+             "subjects": [{"subject_name": "环球市场情报"}]},
+            {"id": 103, "type": 20023, "ctime": 1700000200, "title": "推广"},
+        ]}}
+        with patch("src.parsers.custom.fetch_url", return_value=json.dumps(payload).encode()):
+            result = fetch_cls("cls")
+        items = result["items"]
+        self.assertEqual([item["id"] for item in items], ["cls:102", "cls:101"])
+        self.assertEqual(items[0]["summary"], "交易活跃。")
+        self.assertEqual(items[0]["image"], "https://image.cls.cn/news.jpg")
+        self.assertEqual(items[0]["section"], "环球市场情报")
+        self.assertEqual(items[0]["url"], "https://www.cls.cn/detail/102")
+        self.assertEqual(items[1]["title"], "现货黄金上涨")
+        self.assertEqual(items[1]["summary"], "")
+        self.assertEqual(result["latestBuildTime"], items[0]["publishedAt"])
+
+
 class TranslationSourceTests(unittest.TestCase):
     def setUp(self):
         import src.ai
@@ -664,7 +691,7 @@ class TranslationSourceTests(unittest.TestCase):
         src.ai.ai_translation_available = self._old_available
 
     def test_chinese_sources_not_translatable(self):
-        for key in ("zhihu", "google_zh", "linux_do", "linux_do_top"):
+        for key in ("zhihu", "google_zh", "linux_do", "linux_do_top", "cls"):
             self.assertFalse(should_translate_source(key), f"{key} should not translate")
 
     def test_english_sources_translatable(self):
