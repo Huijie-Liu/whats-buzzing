@@ -585,7 +585,7 @@ class SummaryFilterTests(unittest.TestCase):
         for key in (
             "bbc", "reuters", "guardian", "washingtonpost", "atlantic",
             "economist", "bloomberg", "verge", "mit_tech",
-            "google_zh", "hn", "linux_do",
+            "google_zh", "hn", "linux_do", "cls_hot",
         ):
             self.assertTrue(summary_allowed({"source": key}), key)
 
@@ -679,6 +679,27 @@ class CLSTests(unittest.TestCase):
         self.assertEqual(items[1]["summary"], "")
         self.assertEqual(result["latestBuildTime"], items[0]["publishedAt"])
 
+    def test_hot_articles_keep_homepage_ranking(self):
+        from unittest.mock import patch
+        from src.parsers.custom import fetch_cls_hot
+
+        payload = {"props": {"pageProps": {"hotArticleData": [
+            {"id": 101, "title": "榜首文章", "ctime": 1700000000,
+             "readNum": 25000, "img": "https://image.cls.cn/article.jpg",
+             "author": "财联社记者", "brief": "财经新闻摘要"},
+            {"id": 102, "title": "第二篇文章", "ctime": 1700000100, "readNum": 50000},
+        ]}}}
+        raw = ('<script id="__NEXT_DATA__" type="application/json">' +
+               json.dumps(payload) + '</script>').encode()
+        with patch("src.parsers.custom.fetch_url", return_value=raw):
+            items = fetch_cls_hot("cls_hot")["items"]
+        self.assertEqual([item["rank"] for item in items], [1, 2])
+        self.assertEqual([item["id"] for item in items], ["cls_hot:101", "cls_hot:102"])
+        self.assertEqual(items[0]["score"], 25000)
+        self.assertEqual(items[0]["url"], "https://www.cls.cn/detail/101")
+        self.assertEqual(items[0]["image"], "https://image.cls.cn/article.jpg")
+        self.assertEqual(items[0]["summary"], "财经新闻摘要")
+
 
 class TranslationSourceTests(unittest.TestCase):
     def setUp(self):
@@ -691,7 +712,7 @@ class TranslationSourceTests(unittest.TestCase):
         src.ai.ai_translation_available = self._old_available
 
     def test_chinese_sources_not_translatable(self):
-        for key in ("zhihu", "google_zh", "linux_do", "linux_do_top", "cls"):
+        for key in ("zhihu", "google_zh", "linux_do", "linux_do_top", "cls", "cls_hot"):
             self.assertFalse(should_translate_source(key), f"{key} should not translate")
 
     def test_english_sources_translatable(self):

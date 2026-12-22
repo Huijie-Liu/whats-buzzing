@@ -301,7 +301,7 @@ def _build_registry():
         parse_rss, parse_atom, parse_google_rss, parse_bing_news,
         parse_discourse, parse_reuters_sitemap,
     )
-    from src.parsers.custom import fetch_hn, fetch_zhihu, fetch_cls, fetch_hupu_sub
+    from src.parsers.custom import fetch_hn, fetch_zhihu, fetch_cls, fetch_cls_hot, fetch_hupu_sub
 
     return {
         "rss": _feed_collection(parse_rss),
@@ -312,6 +312,7 @@ def _build_registry():
         "reuters_sitemap": _feed_collection(parse_reuters_sitemap),
         "zhihu": fetch_zhihu,
         "cls": fetch_cls,
+        "cls_hot": fetch_cls_hot,
         "hn": fetch_hn,
         "hupu_sub": fetch_hupu_sub,
     }

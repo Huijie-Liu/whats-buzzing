@@ -153,7 +153,7 @@ SUMMARY_SECTION_LIMIT = 4
 # 按来源 category 过滤，体育(hupu)、社会热点(zhihu)不进入总结；
 # google_zh 承载中国新闻，HN/NodeSeek 虽是 hot 但内容偏科技，单独放行。
 SUMMARY_CATEGORIES = {"general", "business", "tech"}
-SUMMARY_EXTRA_SOURCES = {"google_zh", "hn"}
+SUMMARY_EXTRA_SOURCES = {"google_zh", "hn", "cls_hot"}
 
 
 def summary_allowed(item):

@@ -580,6 +580,18 @@ const SOURCE_FEATURES = {
     }
   },
 
+  cls_hot(item, node, links) {
+    const reads = Number(item.score);
+    if (!Number.isFinite(reads) || reads <= 0) return;
+    const statsEl = document.createElement("div");
+    statsEl.className = "card-stats";
+    const badge = document.createElement("span");
+    badge.className = "stat-badge heat";
+    badge.textContent = reads >= 10000 ? `${(reads / 10000).toFixed(1)} 万阅读` : `${reads} 阅读`;
+    statsEl.appendChild(badge);
+    links.insertAdjacentElement("beforebegin", statsEl);
+  },
+
   hupu_nba: buildHupuFeatures,
   hupu_soccer: buildHupuFeatures,
   hupu_lol: buildHupuFeatures,

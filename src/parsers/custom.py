@@ -203,6 +203,43 @@ def fetch_cls(source_key):
     return source_payload(source_key, items, items[0]["publishedAt"])
 
 
+def fetch_cls_hot(source_key):
+    meta = SOURCES[source_key]
+    raw = fetch_url(meta["home"], "text/html", {"Accept-Language": "zh-CN,zh;q=0.9"})
+    # The homepage embeds its official popular-article ranking in Next.js data.
+    match = re.search(r'<script\b[^>]*\bid="__NEXT_DATA__"[^>]*>(.*?)</script>',
+                      raw.decode("utf-8"), re.DOTALL)
+    if not match:
+        raise RuntimeError("财联社首页榜单数据未找到")
+    data = json.loads(match.group(1))
+    entries = data.get("props", {}).get("pageProps", {}).get("hotArticleData") or []
+    items = []
+    for rank, entry in enumerate(entries, 1):
+        item_id = str(entry.get("id") or "")
+        title = clean_html(entry.get("title") or "")
+        if not item_id.isdigit() or not title:
+            continue
+        timestamp = entry.get("ctime")
+        published_at = ""
+        if isinstance(timestamp, (int, float)) and timestamp > 0:
+            published_at = datetime.fromtimestamp(timestamp, timezone.utc).isoformat()
+        items.append(make_item(
+            source_key, meta,
+            item_id=item_id,
+            title=title,
+            url=f"https://www.cls.cn/detail/{item_id}",
+            summary=entry.get("brief") or "",
+            image=entry.get("img") or "",
+            author=entry.get("author") or "",
+            published_at=published_at,
+            score=entry.get("readNum"),
+            rank=rank,
+        ))
+    if not items:
+        raise RuntimeError("财联社热榜暂无有效条目")
+    return source_payload(source_key, items, iso_now())
+
+
 # =========================================================================
 # Hupu (sub-forum scraping)
 # =========================================================================

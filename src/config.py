@@ -133,6 +133,15 @@ SOURCES = {
         "category": "business",
         "story_limit": 20,
     },
+    "cls_hot": {
+        "label": "财联社热榜",
+        "short": "财联社热榜",
+        "kind": "cls_hot",
+        "home": "https://www.cls.cn/",
+        "accent": "#d92c38",
+        "category": "hot",
+        "story_limit": 20,
+    },
     "guardian": {
         "label": "卫报",
         "short": "Guardian",
@@ -347,7 +356,7 @@ SOURCES = {
 
 # Sources whose content is already Chinese — skip translation entirely.
 NON_TRANSLATABLE_SOURCES = {
-    "zhihu", "google_zh", "linux_do", "linux_do_top", "cls",
+    "zhihu", "google_zh", "linux_do", "linux_do_top", "cls", "cls_hot",
     "hupu_nba", "hupu_soccer", "hupu_lol",
 }
 

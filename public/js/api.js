@@ -6,7 +6,7 @@ import { SOURCES, state, findItemById } from './core.js';
 let feedRequest = null;
 // Same editorial scope as summary_allowed() in src/ai.py.
 const briefingSources = new Set(SOURCES.filter(({ key, group }) =>
-  ["general", "business", "tech"].includes(group) || key === "hn" || key === "google_zh"
+  ["general", "business", "tech"].includes(group) || ["hn", "google_zh", "cls_hot"].includes(key)
 ).map(({ key }) => key));
 
 function briefingItems() {

@@ -21,6 +21,7 @@ export const SOURCES = [
   { key: "linux_do_top", label: "LINUX DO 热榜", accent: "#0a8ed6", group: "hot",      persona: "community",  mark: "热",   tagline: "社区每日高赞话题" },
   { key: "hn",         label: "Hacker News",    accent: "#f0652f", group: "hot",      persona: "tech",       mark: "Y",    tagline: "技术圈的风向标" },
   { key: "google_zh",  label: "Google News 中国", accent: "#34a853", group: "hot",     persona: "aggregator", mark: "G",    tagline: "中文头条一屏聚合" },
+  { key: "cls_hot",    label: "财联社热榜",     accent: "#d92c38", group: "hot",      persona: "wire",       mark: "财",   tagline: "财经热门文章排行榜" },
   { key: "reuters",    label: "路透社",         accent: "#ff8000", group: "general",  persona: "wire",       mark: "R",    tagline: "全球第一手快讯" },
   { key: "bbc",        label: "BBC",            accent: "#b80000", group: "general",  persona: "wire",       mark: "BBC",  tagline: "世界新闻的基准" },
   { key: "guardian",   label: "卫报",           accent: "#052962", group: "general",  persona: "paper",      mark: "G",    tagline: "自由派的全球视角" },
@@ -133,7 +134,7 @@ export function sourceCount(sourceKey) {
 // so a missing config never breaks the page.
 const _cfg = (window.__WHATS_BUZZING_CONFIG__ || {});
 const NON_TRANSLATABLE_SOURCES = new Set(
-  _cfg.nonTranslatableSources || ["zhihu", "google_zh", "linux_do", "linux_do_top", "hupu_nba", "hupu_soccer", "hupu_lol", "cls"]
+  _cfg.nonTranslatableSources || ["zhihu", "google_zh", "linux_do", "linux_do_top", "hupu_nba", "hupu_soccer", "hupu_lol", "cls", "cls_hot"]
 );
 
 export function shouldTranslateSource(sourceKey) {
@@ -153,7 +154,7 @@ export const groupScrollState = new Map();
 
 // Sources that are already ranked by the server (e.g. HN top stories,
 // Zhihu hot list) — preserve the server order instead of sorting by time.
-const RANKED_SOURCES = new Set(["zhihu", "google_zh", "linux_do_top", "hupu_nba", "hupu_soccer", "hupu_lol", "hn"]);
+const RANKED_SOURCES = new Set(["zhihu", "google_zh", "linux_do_top", "hupu_nba", "hupu_soccer", "hupu_lol", "hn", "cls_hot"]);
 
 // Keep the original feed order for the briefing. Only sort the source being
 // displayed, and reuse its ordered view until that source changes.
