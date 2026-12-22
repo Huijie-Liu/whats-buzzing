@@ -18,10 +18,10 @@ export const SOURCE_GROUPS = [
 //   persona — typographic / layout family (see styles.css §14)
 export const SOURCES = [
   { key: "zhihu",      label: "知乎热榜",       accent: "#0066ff", group: "hot",      persona: "community",  mark: "知",   tagline: "中文互联网在热议什么" },
+  { key: "cls_hot",    label: "财联社热榜",     accent: "#d92c38", group: "hot",      persona: "wire",       mark: "财",   tagline: "财经热门文章排行榜" },
   { key: "linux_do_top", label: "LINUX DO 热榜", accent: "#0a8ed6", group: "hot",      persona: "community",  mark: "热",   tagline: "社区每日高赞话题" },
   { key: "hn",         label: "Hacker News",    accent: "#f0652f", group: "hot",      persona: "tech",       mark: "Y",    tagline: "技术圈的风向标" },
   { key: "google_zh",  label: "Google News 中国", accent: "#34a853", group: "hot",     persona: "aggregator", mark: "G",    tagline: "中文头条一屏聚合" },
-  { key: "cls_hot",    label: "财联社热榜",     accent: "#d92c38", group: "hot",      persona: "wire",       mark: "财",   tagline: "财经热门文章排行榜" },
   { key: "reuters",    label: "路透社",         accent: "#ff8000", group: "general",  persona: "wire",       mark: "R",    tagline: "全球第一手快讯" },
   { key: "bbc",        label: "BBC",            accent: "#b80000", group: "general",  persona: "wire",       mark: "BBC",  tagline: "世界新闻的基准" },
   { key: "guardian",   label: "卫报",           accent: "#052962", group: "general",  persona: "paper",      mark: "G",    tagline: "自由派的全球视角" },
