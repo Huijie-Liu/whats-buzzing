@@ -521,15 +521,6 @@ body.theme-dark .category-glider { background-color: #404040; }
   color: var(--ink);
 }
 
-/* Source accent strip above every masthead */
-.column-head::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 2px;
-  background: linear-gradient(90deg, var(--accent), transparent 94%);
-}
-
 /* Brand tile (monogram) — each source gets its own glyph and tint */
 .column-mark {
   flex: 0 0 auto;
@@ -796,17 +787,7 @@ body.theme-dark .column[data-source="washingtonpost"] .column-head::after {
   border-color: color-mix(in srgb, #e8ecf1 32%, var(--line));
 }
 
-/* Google News: four-colour strip + conic mark */
-.column[data-source="google_zh"] .column-head::before {
-  background: linear-gradient(
-    90deg,
-    #4285f4 0 25%,
-    #ea4335 25% 50%,
-    #fbbc05 50% 75%,
-    #34a853 75% 100%
-  );
-}
-
+/* Google News: four-colour conic mark */
 .column[data-source="google_zh"] .column-mark {
   background:
     linear-gradient(#fff, #fff) padding-box,
