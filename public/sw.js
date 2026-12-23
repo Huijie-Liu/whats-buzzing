@@ -2,12 +2,17 @@
 // Keep a complete set of static assets for offline use.
 
 // 每次发布前端资源时递增，旧缓存会在 activate 阶段被删除。
-const CACHE_NAME = "buzzing-v66-20261222";
+const CACHE_NAME = "buzzing-v67-20261223";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
   "/styles.css",
   "/favicon.svg",
+  "/favicon.ico",
+  "/favicon-32x32.png",
+  "/apple-touch-icon.png",
+  "/icon-192.png",
+  "/icon-512.png",
   "/manifest.json",
   "/js/app.js",
   "/js/core.js",
