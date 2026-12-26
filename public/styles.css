@@ -401,8 +401,7 @@ body.reading-xlarge { --reading-scale: 1.16; }
   -webkit-touch-callout: none;
 }
 
-/* Let the compositor blur scrolling columns. Only the moving lens needs to
-   resample labels and icons, independently of the news behind the track. */
+/* Compositor blur on touch screens and until the desktop glass draws. */
 .category-track {
   border: 0;
   background-color: color-mix(in srgb, var(--panel) 42%, var(--glass-fill));
@@ -448,10 +447,15 @@ body.theme-dark .category-options { background-color: rgb(255 255 255 / 8%); }
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  background-color: white;
-  box-shadow: 0 1px 4px rgb(24 33 55 / 9%);
+  background-color: #e1f2ff;
+  box-shadow: inset 0 1px 1px #fff, inset 0 0 0 1px rgb(64 155 255 / 26%),
+    0 1px 5px rgb(18 93 175 / 14%);
 }
-body.theme-dark .category-glider { background-color: #404040; }
+body.theme-dark .category-glider {
+  background-color: #104368;
+  box-shadow: inset 0 1px 1px rgb(194 240 255 / 48%), inset 0 0 0 1px rgb(81 194 255 / 40%),
+    0 1px 6px rgb(0 128 255 / 18%);
+}
 .category-options[data-glass-moving] .category-glider { opacity: 0; }
 .category-options:not([data-glass-traveling]) .active { color: var(--accent-ink); }
 .category-options.is-dragging .category-tab { cursor: grabbing; }
@@ -459,6 +463,12 @@ body.theme-dark .category-glider { background-color: #404040; }
 
 @media (hover: hover) {
   .category-options:not([data-glass-moving]) .category-tab:not(.active):hover { color: var(--ink); }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  .category-options:not([data-glass-moving]):not(.is-dragging) .category-tab:not(.active):hover {
+    background: linear-gradient(155deg, var(--glass-shine), transparent 85%);
+    box-shadow: inset 0 1px var(--glass-highlight), inset 0 -1px var(--glass-border);
+  }
 }
 @media (max-width: 600px) {
   .category-tabs {

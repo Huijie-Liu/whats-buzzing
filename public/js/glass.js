@@ -1,6 +1,7 @@
 // The optional Liquid Glass UI module shares one WebGL2 context. Only the
 // drawing layers belong to it. Buzz keeps its own buttons, inputs and focus.
 const solid = matchMedia("(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)");
+const desktop = matchMedia("(hover: hover) and (pointer: fine)");
 const roots = new Map();
 let kit;
 
@@ -41,12 +42,19 @@ const action = {
   },
 };
 
+// Keep the track stationary while the independent lens slides over the labels.
+const track = {
+  ...action, swell: false, pull: false, blur: 12, tint: 0.76,
+  optics: { ...action.optics, cursorLight: true, saturation: 1.6, frostMix: 0.96 },
+};
+
 export function syncGlass(host) {
   const root = roots.get(host);
   if (!root) return;
   const { h, render, GlassLayer, GlassLens } = kit;
   let props;
   switch (host.dataset.glass) {
+    case "track": props = track; break;
     case "lens": {
       // Reread the highlight colour after switching themes, even at rest.
       const value = document.documentElement.style.colorScheme + host.querySelector(".active")?.dataset.group;
@@ -68,6 +76,7 @@ export function syncGlass(host) {
 export function mountGlass(container) {
   if (!kit || solid.matches) return;
   for (const host of container.querySelectorAll("[data-glass]")) {
+    if (host.dataset.glass === "track" && !desktop.matches) continue;
     if (roots.has(host)) continue;
     // A persistent fragment owns just this slot, even when news or a
     // streaming brief replaces its siblings.
@@ -79,12 +88,17 @@ export function mountGlass(container) {
   }
 }
 
+function removeLayer(host) {
+  const root = roots.get(host);
+  if (!root) return;
+  kit.render(null, root);
+  delete host.dataset.glassHost;
+  roots.delete(host);
+}
+
 export function unmountGlass(container) {
-  for (const [host, root] of roots) {
-    if (!container.contains(host)) continue;
-    kit.render(null, root);
-    delete host.dataset.glassHost;
-    roots.delete(host);
+  for (const host of roots.keys()) {
+    if (container.contains(host)) removeLayer(host);
   }
 }
 
@@ -115,6 +129,11 @@ async function applyPreference() {
 }
 
 export function initGlass(feed) {
+  desktop.addEventListener("change", () => {
+    // Removing the track must not tear down the nested touch lens.
+    if (desktop.matches) mountGlass(document);
+    else removeLayer(document.querySelector('[data-glass="track"]'));
+  });
   solid.addEventListener("change", applyPreference);
   void applyPreference();
 

@@ -646,7 +646,17 @@ class FrontendTests(unittest.TestCase):
         if page.evaluate("glContexts.has(null)"):
             self.skipTest("WebGL2 unavailable in this browser")
         page.wait_for_selector("#searchButton[data-glass-ready]", timeout=5000)
-        self.assertIn("blur(18px)", page.locator(".category-track").evaluate("e => getComputedStyle(e).backdropFilter"))
+        page.wait_for_selector(".category-track[data-glass-ready] > canvas", timeout=5000)
+        # Switching input devices should only replace the outer glass layer.
+        cdp = self._context.new_cdp_session(page)
+        cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True})
+        track = page.locator(".category-track")
+        page.wait_for_selector(".category-track > canvas", state="detached", timeout=5000)
+        self.assertIn("blur(18px)", track.evaluate("e => getComputedStyle(e).backdropFilter"))
+        self.assertEqual(page.locator(".category-options > canvas").count(), 1)
+        cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": False})
+        page.wait_for_selector(".category-track[data-glass-ready] > canvas", timeout=5000)
+        self.assertEqual(page.locator(".category-track > canvas").count(), 1)
         tabs = page.locator(".category-tab")
         first = tabs.first.bounding_box()
         page.mouse.move(first["x"] + first["width"] / 2, first["y"] + first["height"] / 2)

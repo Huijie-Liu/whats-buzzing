@@ -21,7 +21,7 @@ python server.py
 
 ## 液态玻璃
 
-底栏、搜索和对话框使用 [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass/tree/eb79ea775ff7f099145a2731c4468dc756337fbf) 的 `GlassLayer` 和 `GlassLens`。它们共享一个 WebGL2 上下文。没有 WebGL2 时使用 CSS，系统的减少动态效果、高对比度和减少透明度设置也会生效。
+底栏、搜索和对话框使用 [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass/tree/eb79ea775ff7f099145a2731c4468dc756337fbf) 的 `GlassLayer` 和 `GlassLens`。鼠标或触控板操作时，分类栏底板也会跟随光标改变折射高光，触屏底板保留系统合成的模糊效果。它们共享一个 WebGL2 上下文。没有 WebGL2 时使用 CSS，系统的减少动态效果、高对比度和减少透明度设置也会生效。
 
 浏览器按需加载本地文件 `public/js/vendor/liquid-glass.js`。日常开发和部署无需 Node.js。更新上游版本时，用 Git、Node.js 和 npm 运行 `sh scripts/build-glass.sh` 重新打包。脚本固定上游提交及依赖版本，将许可证写入产物。更新前端资源后请同步递增 `public/sw.js` 的缓存版本。
 
